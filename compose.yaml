@@ -1,0 +1,22 @@
+name: pib-nexo-1215
+services:
+  waha:
+    image: ${PIB_WAHA_IMAGE}
+    ports:
+      - "127.0.0.1:3187:3000"
+    environment:
+      WAHA_API_KEY: ${PIB_WAHA_KEY:?run init.py}
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WHATSAPP_HOOK_URL: http://host.docker.internal:8791/api/waha
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_CUSTOM_HEADERS: X-Pib-Secret:${PIB_HOOK_SECRET:?run init.py}
+      WHATSAPP_DOWNLOAD_MEDIA: "false"
+      WAHA_LOG_LEVEL: error
+    logging:
+      driver: none
+    volumes:
+      - whatsapp_pib:/app/.sessions
+volumes:
+  whatsapp_pib:

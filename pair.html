@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><title>Nexo · Pareamento privado</title>
+  <style>
+    body {
+      color: #f6f6fa;
+      background: #101316;
+      font: 18px/1.6 system-ui;
+      text-align: center;
+      margin: 2vh auto;
+      max-width: 640px;
+    }
+    b,
+    div {
+      color: #bffa76;
+    }
+    button {
+      background: #bffa76;
+      border: none;
+      border-radius: 12px;
+      font: inherit;
+      padding: 12px 24px;
+      cursor: pointer;
+    }
+    img {
+      width: min(42vh, 350px);
+      image-rendering: pixelated;
+      border: 14px solid white;
+      border-radius: 14px;
+      margin: 24px;
+    }
+  </style>
+  <b>NEXO / PIB PROGRAM</b>
+  <h1>Pareamento privado</h1>
+  <p>
+    Use apenas o WhatsApp de teste configurado no PIB. Não projete esta janela.
+    No celular, abra
+    <strong>Aparelhos conectados → Conectar um aparelho</strong> e leia o
+    código.
+  </p>
+  <button onclick="start()">Gerar código QR</button
+  ><br /><img alt="Código de pareamento" hidden />
+  <div>Pronto para iniciar</div>
+  <script>
+    let timer,
+      stamp = 0;
+    const img = document.querySelector("img"),
+      statusBox = document.querySelector("div"),
+      btn = document.querySelector("button");
+    async function start() {
+      clearInterval(timer);
+      btn.disabled = true;
+      statusBox.textContent = "Conectando ao WAHA…";
+      try {
+        let r = await fetch("/api/pair", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        if (!r.ok) throw Error((await r.json()).detail);
+        timer = setInterval(check, 2000);
+        await check();
+      } catch (e) {
+        statusBox.textContent = e.message;
+        btn.disabled = false;
+      }
+    }
+    async function check() {
+      let s = (await (await fetch("/api/state")).json()).wa;
+      statusBox.textContent = s;
+      img.hidden = s != "Aguardando QR";
+      if (!img.hidden && Date.now() - stamp > 4000) {
+        stamp = Date.now();
+        const img2 = new Image();
+        img2.onload = () => {
+          if (!img.hidden) img.src = img2.src;
+        };
+        img2.onerror = () => {
+          stamp = 0;
+          statusBox.textContent = "Atualizando código…";
+        };
+        img2.src = "/api/qr?t=" + stamp;
+      }
+      if (!["Aguardando QR", "Iniciando", "Sem sessão"].includes(s)) {
+        clearInterval(timer);
+        btn.disabled = false;
+        img.removeAttribute("src");
+        if (s === "Conectado") {
+          btn.hidden = true;
+          statusBox.textContent = "Conta verificada. Feche esta janela.";
+        }
+      }
+    }
+    btn.textContent = "Reiniciar pareamento";
+    start();
+  </script>
+</html>
