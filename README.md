@@ -88,3 +88,9 @@ O servidor de teste temporário usa a porta 8792, sem WhatsApp nem chaves. As ca
 
 
 Para testar a resposta manual em duas janelas, inicie `.venv/bin/python -m tests.desk` e execute `(cd web && node desk.mjs)` em outro terminal. A porta 8793 usa uma base descartável e simula o WAHA sem acessar a conta real.
+
+## Demonstração compartilhável
+
+Para compartilhar temporariamente, direcione um túnel HTTPS à porta local 8796 e rode `.venv/bin/python -m app.public_demo HOST`, substituindo HOST pelo domínio público sem protocolo ou barra. O computador e o túnel precisam permanecer ativos. Cada navegador recebe uma base temporária própria com dados fictícios, até 100 sessões. Na próxima requisição após uma hora sem conexão ativa, a base expirada é descartada. Esta opção exige o frontend compilado. Não publique a porta privada 8791.
+
+Na instância privada configurada com os números e chaves do PIB, entre em Configurações → Integrações → Conectar WhatsApp. Escaneie o código em Aparelhos conectados. Quando a conta já estiver verificada, a tela mostra Conectado e dispensa o QR. A demonstração pública usa o chat web e bloqueia o acesso ao pareamento.

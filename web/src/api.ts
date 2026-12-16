@@ -23,6 +23,7 @@ export type Booking = Service & {
 export type State = {
   monthlyDebt: number | null;
   wa: string;
+  canPair: boolean;
   ai: string;
   pay: string;
   erp: string;

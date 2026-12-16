@@ -59,7 +59,9 @@ class Chat(BaseModel):
     text: str = Field(min_length=1, max_length=700)
 
 
-def create(path=None, env=None, transport=None, port=8791):
+def create(path=None, env=None, transport=None, port=8791, public_host=None):
+    if public_host and (not path or env != {"demo": True}):
+        raise ValueError("A demonstração pública exige uma base isolada.")
     os.umask(0o077)
     if env is None:
         env = {
@@ -79,6 +81,7 @@ def create(path=None, env=None, transport=None, port=8791):
         return dict(
             **sales.state(),
             wa=wa.status,
+            canPair=not public_host and wa.ready,
             ai=("GPT-6 Luna" if luna(env) else "OpenAI configurada")
             if env.get("PIB_OPENAI_KEY")
             else "Apple local"
@@ -132,6 +135,8 @@ def create(path=None, env=None, transport=None, port=8791):
 
     def local(r):
         host = r.headers.get("host", "")
+        if public_host:
+            return host == public_host and r.headers.get("origin", "https://" + host) == "https://" + host
         return (
             host in (f"127.0.0.1:{port}", f"localhost:{port}")
             and r.headers.get("origin", "http://" + host) == "http://" + host

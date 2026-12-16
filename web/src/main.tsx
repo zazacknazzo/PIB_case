@@ -595,7 +595,7 @@ function App() {
       ws: WebSocket,
       timer: number;
     function listen() {
-      ws = new WebSocket("ws://" + location.host + "/ws");
+      ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
       ws.onmessage = (e) => {
         set(JSON.parse(e.data));
         connect(true);
@@ -950,6 +950,11 @@ function App() {
                 Novo serviço
               </button>
               <h3>Integrações</h3>
+              {s.canPair && s.wa !== "Conectado" && (
+                <button className="primary" onClick={() => window.open("/parear", "_blank", "noopener,noreferrer")}>
+                  <MessagesSquare /> Conectar WhatsApp
+                </button>
+              )}
               <p>
                 WhatsApp · {s.wa}
                 <br />

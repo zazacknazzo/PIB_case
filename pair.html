@@ -30,8 +30,8 @@
       margin: 24px;
     }
   </style>
-  <b>ÓPRIA / PIB PROGRAM</b>
-  <h1>Pareamento privado</h1>
+  <b>ópria.</b>
+  <h1>Conectar WhatsApp</h1>
   <p>
     Use apenas o WhatsApp de teste configurado no PIB. Não projete esta janela.
     No celular, abra
@@ -50,7 +50,7 @@
     async function start() {
       clearInterval(timer);
       btn.disabled = true;
-      statusBox.textContent = "Conectando ao WAHA…";
+      statusBox.textContent = "Preparando conexão…";
       try {
         let r = await fetch("/api/pair", {
           method: "POST",
@@ -66,6 +66,16 @@
       }
     }
     async function check() {
+      try {
+        await refresh();
+      } catch {
+        clearInterval(timer);
+        img.hidden = true;
+        btn.disabled = false;
+        statusBox.textContent = "Conexão interrompida. Tente novamente.";
+      }
+    }
+    async function refresh() {
       let s = (await (await fetch("/api/state")).json()).wa;
       statusBox.textContent = s;
       img.hidden = s != "Aguardando QR";
@@ -91,7 +101,7 @@
         }
       }
     }
-    btn.textContent = "Reiniciar pareamento";
+    btn.textContent = "Gerar novo código";
     start();
   </script>
 </html>
