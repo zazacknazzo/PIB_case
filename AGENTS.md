@@ -9,3 +9,7 @@ A direção oficial do produto é [docs/OPRIA.md](docs/OPRIA.md). A ordem de exe
 - Não reutilize bancos, dados pessoais, números comerciais, sessões ou segredos da Lívia ou do HELLIUS. Reaproveite somente código autorizado.
 - Não movimente dinheiro real, conceda crédito ou utilize dados médicos. Utilize participantes autorizados e dados fictícios de demonstração.
 - Execute testes existentes e novos, build e teste no navegador; registre o commit, evidências e bloqueios. Nunca inclua segredos no Git.
+
+## Sprint atual — crédito prospectivo
+
+Na branch `codex/opria-credito`, leia [docs/CREDIT-INTELLIGENCE.md](docs/CREDIT-INTELLIGENCE.md) antes de alterar o crédito. Ela é a ordem incremental vigente e substitui o Gate 4 antigo nesta sprint. Preserve a implementação publicada no PR #2; não recomece da main histórica. Não implemente outras frentes sem autorização.
