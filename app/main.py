@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import os
 from contextlib import asynccontextmanager, suppress
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -11,13 +12,48 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .brain import read
+from . import credit, finance
+from .agenda import free, hm, now
+from .brain import context, luna, read, speak
 from .external import External
-from .sales import Sales
+from .receipts import reconcile
+from .sales import Sales, floor
 from .waha import Waha
 
 
+class Service(BaseModel):
+    model_config = {"strict": True, "extra": "forbid"}
+    name: str = Field(min_length=2, max_length=60)
+    staff: str = Field(min_length=2, max_length=40)
+    price: int = Field(gt=0, le=9999999)
+    cost: int = Field(ge=0, le=9999999)
+    duration: int = Field(ge=15, le=480)
+    fee: int = Field(ge=0, lt=10000)
+    minimum: int = Field(ge=0, lt=10000)
+
+
+class Bill(BaseModel):
+    key: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=2, max_length=80)
+    amount: int = Field(gt=0, le=99999999, strict=True)
+
+
+class Scenario(BaseModel):
+    amount: int | None = Field(default=None, ge=0, le=99999999)
+    model_config = {"strict": True}
+    months: int = Field(ge=1, le=120)
+    debt: int = Field(ge=0, le=99999999)
+    rate: int = Field(ge=0, le=10000)
+    stress: int = Field(ge=0, le=10000)
+
+
+class Handoff(BaseModel):
+    model_config = {"strict": True, "extra": "forbid"}
+    manual: bool
+
+
 class Chat(BaseModel):
+    model_config = {"strict": True, "extra": "forbid"}
     key: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=700)
 
@@ -32,7 +68,7 @@ def create(path=None, env=None, transport=None, port=8791):
     wa = Waha(
         {} if os.getenv("PIB_WEB_ONLY") == "1" and path is None else env, transport
     )
-    sales = Sales(path or "runtime/pib.sqlite3")
+    sales = Sales(path or "runtime/opria.sqlite3", seed=path is None or env.get("demo"))
     ext = External(sales, env, transport)
     peers = set()
     locks = {}
@@ -42,7 +78,7 @@ def create(path=None, env=None, transport=None, port=8791):
         return dict(
             **sales.state(),
             wa=wa.status,
-            ai="OpenAI configurada"
+            ai=("GPT-6 Luna" if luna(env) else "OpenAI configurada")
             if env.get("PIB_OPENAI_KEY")
             else "Apple local"
             if env.get("local")
@@ -64,15 +100,27 @@ def create(path=None, env=None, transport=None, port=8791):
             await asyncio.gather(*(emit(w) for w in list(peers)))
 
     async def monitor():
+        minute = None
         while True:
             before = wa.status
-            await wa.refresh()
-            if wa.status != before:
+            receipts = []
+            if await wa.refresh() and transport is None:
+                with suppress(
+                    httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError
+                ):
+                    receipts = await reconcile(wa, sales, recent=True)
+            if receipts or wa.status != before or minute != now().minute:
+                minute = now().minute
                 await notify()
             await asyncio.sleep(4)
 
     @asynccontextmanager
     async def lifespan(app):
+        # A restart between sendText and its acknowledgement must not retry a send.
+        with sales.db(True) as c:
+            c.execute(
+                "UPDATE turns SET delivery='Incerto' WHERE engine='Equipe' AND delivery='Pendente'"
+            )
         task = asyncio.create_task(monitor())
         yield
         task.cancel()
@@ -133,13 +181,86 @@ def create(path=None, env=None, transport=None, port=8791):
         finally:
             peers.discard(w)
 
-    @app.patch("/api/products/{sku}")
-    async def edit(sku: str, changes: dict):
-        if set(changes) - {"cost", "stock", "minimum", "fee", "price"}:
-            raise HTTPException(400)
-        limit = sales.edit(sku, **changes)
+    @app.put("/api/services/{sku}")
+    async def edit(sku: str, d: Service):
+        result = sales.edit(None if sku == "new" else sku, d.model_dump())
         await notify()
-        return {"floor": limit}
+        return result
+
+    @app.get("/api/slots")
+    async def slots(sku: str, day: date):
+        with sales.db() as c:
+            p = c.execute("SELECT * FROM services WHERE sku=?", (sku,)).fetchone()
+            if not p:
+                raise ValueError("Selecione um serviço.")
+            return [hm(m) for m in free(c, p, day)] if floor(p) <= p["price"] else []
+
+    @app.post("/api/expenses")
+    async def expense(d: Bill):
+        with sales.db(True) as c:
+            finance.expense(c, "manual:" + d.key, d.title, d.amount)
+        await notify()
+        return {"ok": True}
+
+    @app.post("/api/expenses/{uid}/settle")
+    async def settle(uid: int):
+        with sales.db(True) as c:
+            finance.settle(c, uid)
+        await notify()
+        return {"ok": True}
+
+    @app.post("/api/bookings/{uid}/{op}")
+    async def operate(uid: int, op: str):
+        try:
+            if op == "pix":
+                await ext.pay(uid)
+            else:
+                if op not in ("done", "cancel", "refund", "simulate") or (
+                    op == "simulate" and ext.asaas
+                ):
+                    raise ValueError("Operação indisponível.")
+                with sales.db(True) as c:
+                    finance.action(c, uid, op)
+            return {"ok": True}
+        finally:
+            await notify()
+
+    @app.post("/api/credit")
+    async def estimate(d: Scenario):
+        return credit.simulate(credit.history(), **d.model_dump())
+
+    def conversation(peer):
+        if peer != "web" and not wa.contact(peer):
+            raise HTTPException(403, "Contato indisponível.")
+        return locks.setdefault(peer, asyncio.Lock())
+
+    @app.put("/api/conversations/{peer}/handoff")
+    async def handoff(peer: str, d: Handoff):
+        async with conversation(peer):
+            sales.handoff(peer, d.manual)
+            await notify()
+            return {"manual": d.manual}
+
+    @app.post("/api/conversations/{peer}/reply")
+    async def reply(peer: str, d: Chat):
+        text = d.text.strip()
+        if not text:
+            raise HTTPException(400, "Escreva sua resposta.")
+        async with conversation(peer):
+            result = sales.operator_reply(peer, d.key, text)
+            if result.get("duplicate"):
+                return result
+            if peer != "web":
+                n = wa.contact(peer)
+                chat = await wa.destination(n)
+                status = await wa.send(n, chat, text) if chat else "Bloqueado"
+                with sales.db(True) as c:
+                    c.execute(
+                        "UPDATE turns SET delivery=? WHERE id=?", (status, result["id"])
+                    )
+                result["delivery"] = status
+            await notify()
+            return result
 
     async def handle(peer, key, text, n=None, chat=None):
         async with locks.setdefault(peer, asyncio.Lock()):
@@ -147,11 +268,33 @@ def create(path=None, env=None, transport=None, port=8791):
                 k = hashlib.sha256((peer + "|" + key).encode()).hexdigest()
                 if c.execute("SELECT 1 FROM turns WHERE k=?", (k,)).fetchone():
                     return {"duplicate": True}
-                paused = c.execute(
-                    "SELECT paused FROM talks WHERE peer=?", (peer,)
+                silent = c.execute(
+                    """SELECT 1 FROM talks t LEFT JOIN handoffs h ON t.peer=h.peer
+                    WHERE t.peer=? AND (t.paused OR h.peer IS NOT NULL)""",
+                    (peer,),
                 ).fetchone()
-            ai = await read(text, env, transport) if not paused or not paused[0] else {}
-            result = sales.turn(peer, key, text, ai)
+                history = context(c, peer)
+                services = [
+                    dict(p) for p in c.execute("SELECT sku,name,staff FROM services")
+                ]
+            ai = {}
+            generated = None
+            if not silent and (env.get("local") or env.get("PIB_OPENAI_KEY")):
+                ai = await read(text, env, transport, history, services)
+                brief = sales.preview(peer, text, ai)
+                if brief:
+                    writing = await speak(
+                        text, brief, history, env, transport, services
+                    )
+                    if writing:
+                        generated = (brief, *writing)
+                if ai.get("engine"):
+                    ai["label"] = (
+                        "GPT-6 Luna"
+                        if ai["engine"] == "OpenAI" and luna(env)
+                        else ai["engine"]
+                    ) + " · interpretação"
+            result = sales.turn(peer, key, text, ai, generated)
             await notify()
             if n and result.get("reply"):
                 status = await wa.send(n, chat, result["reply"])
@@ -161,20 +304,6 @@ def create(path=None, env=None, transport=None, port=8791):
                     )
                     if status != "Aceito pelo WAHA":
                         c.execute("UPDATE talks SET offer=NULL WHERE peer=?", (peer,))
-                        sales.log(
-                            c,
-                            "no",
-                            "Resposta sem confirmação",
-                            status + " · sem reenvio automático",
-                            peer=peer,
-                        )
-                await notify()
-            if result.get("order"):
-                uid = result["order"]
-                await ext.export(uid)
-                if ext.asaas:
-                    with suppress(HTTPException):
-                        await ext.pay(uid)
                 await notify()
             if n and result.get("reply"):
                 return {"accepted": True}
@@ -192,7 +321,10 @@ def create(path=None, env=None, transport=None, port=8791):
             raise HTTPException(403)
         if len(await r.body()) > 65536:
             raise HTTPException(413)
-        event = await r.json()
+        try:
+            event = await r.json()
+        except ValueError:
+            raise HTTPException(400)
         try:
             item = await wa.inbound(event) if isinstance(event, dict) else None
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
@@ -201,27 +333,12 @@ def create(path=None, env=None, transport=None, port=8791):
             return {"ignored": True}
         n, raw, key, text = item
         return await handle(
-            "wa-" + hashlib.sha256((wa.secret + n).encode()).hexdigest()[:10],
+            wa.peer(n),
             key,
             text,
             n,
             raw,
         )
-
-    @app.post("/api/omie")
-    async def pull():
-        try:
-            return await ext.pull()
-        finally:
-            await notify()
-
-    @app.post("/api/orders/{uid}/pay")
-    async def payment(uid: int):
-        try:
-            await ext.pay(uid)
-            return {"ok": True}
-        finally:
-            await notify()
 
     @app.post("/api/pair")
     async def pair():

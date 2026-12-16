@@ -1,97 +1,90 @@
-# Nexo · PIB Program
+# ópria.
 
-MVP local para demonstrar negociação de eletrônicos por WhatsApp ou chat web, com controle de margem, estoque e pedidos. Os produtos e parâmetros são exemplos fictícios. A sessão de WhatsApp é real quando conectada.
+Seu negócio, sob controle. Demonstração do PIB Program com a Clínica Orla, equipe e operações fictícias. [Roteiro de 105 segundos](docs/ENSAIO.md) · [Especificação](docs/OPRIA.md) · [Ordem de implementação](docs/CODEX-HANDOFF.md) · [Versão anterior](docs/NEXO-HISTORICO.md).
 
-## Início rápido
+## Abrir no Mac
 
-Com Python 3.12+ e Node.js 22.12+ instalados, execute o chat web com um banco local novo na primeira inicialização.
-
-```sh
-git clone https://github.com/zazacknazzo/PIB_case.git
-cd PIB_case
-./run.sh --web
-```
-
-Abra [a central no navegador](http://127.0.0.1:8791/). O chat web funciona sem chaves de API. Para testar o WhatsApp, siga o [procedimento de pareamento](#pareamento).
-
-![Pedido de demonstração no chat web com margem de 20% e estoque atualizado](docs/pedido-demo.png)
-
-## O que foi validado
-
-O teste em duas janelas do Chrome cobriu a atualização de custo por WebSocket, recusa da proposta antiga, confirmação do novo valor, baixa de estoque e recebimento simulado. A suíte automatizada também cobre mensagens repetidas e concorrência pela última unidade.
-
-O teste real de WhatsApp confirmou pareamento e troca de mensagens. Durante o ensaio, o formato do recibo do NOWEB impediu o fechamento dos pedidos. A correção passou nos testes com transporte simulado e ainda precisa de uma compra completa pelo aparelho. OpenAI, Omie e Asaas também foram testados apenas com respostas simuladas.
-
-## Apresentação de 90 segundos
-
-Abra [Central de vendas](http://127.0.0.1:8791/) no Mac. Projete apenas essa aba. Use o participante autorizado no WhatsApp ou clique em **Chat web**. Os dois canais mantêm propostas independentes.
-
-1. Em **Catálogo → Fone Aura → Editar**, comece com custo R$ 300, tabela R$ 499, margem mínima de 20%, taxa de 5% e estoque disponível. Volte a **Operação**.
-2. Envie **Consegue o fone por 450?**. Aguarde a resposta. O piso é R$ 400 e a contribuição é R$ 127,50 por unidade, ou 28,3%.
-3. Em **Alterar custo e limites**, mude somente o custo para R$ 360. A tela recalcula o piso para R$ 480 e a margem para 15%. A proposta antiga continua no histórico.
-4. Responda **CONFIRMO** no mesmo canal. A proposta perdeu a validade financeira e é recusada sem baixar estoque. Faça uma nova oferta com **Fone por 480?**. Aguarde o resumo e envie **CONFIRMO**.
-5. Abra **Pedidos**. O pedido de R$ 480 tem contribuição de R$ 96 e reduz o estoque em uma unidade. **Simular baixa** registra um recebimento fictício. Quando o Asaas Sandbox estiver configurado, a tela passa a mostrar o ID da cobrança e a ação **Conciliar**.
-
-
-## Execução
-
-Ambiente usado em 15/12/2026: Mac arm64, Python 3.14, Node 26, Docker Desktop, Compose, WAHA Core NOWEB 2026.11.1 e Chrome. Use Python 3.12 ou superior e Node 22.12 ou superior. O modelo local requer macOS com Apple Intelligence disponível e as ferramentas Swift. Há contingência por regras, identificada em cada resposta.
-
-No Terminal, dentro desta pasta, execute
+Use Python 3.12+, Node 22.12+ e Chrome. Para WhatsApp, use Docker Desktop com Compose. Execute na raiz deste checkout.
 
 ```sh
 ./run.sh
 ```
 
-O comando cria o ambiente Python, instala as dependências, gera segredos locais somente na primeira execução, compila a interface e inicia WAHA e FastAPI. O banco fica em `runtime/pib.sqlite3`. A aplicação usa um único processo, em 127.0.0.1:8791. A API do WAHA fica em 127.0.0.1:3187. Evite iniciar outra cópia na mesma porta. Para rodar apenas o chat web com o webhook desativado, use `./run.sh --web` com o servidor anterior parado. Esse modo ainda usa os provedores configurados no .env.
+Abra [Ópria](http://127.0.0.1:8791/). O comando cria o ambiente Python, prepara o frontend, inicializa o arquivo privado se ausente e usa apenas 127.0.0.1. Não exponha por túnel, LAN ou servidor público. O painel local é de operador e não tem contas com senha. Apenas um processo por vez deve receber o webhook do PIB.
 
-Para parar o servidor no Terminal, use Ctrl+C. Para parar apenas o contêiner deste projeto sem apagar a sessão, use `docker compose stop`. O pareamento fica no volume exclusivo `pib-nexo-1215_whatsapp_pib`. Não monte volumes de outros projetos. Evite executar duas cópias simultaneamente na mesma instalação Docker.
+Para usar só o navegador, inicie com `./run.sh --web`. Essa opção desativa o canal WhatsApp. Os outros adaptadores seguem a configuração local. Em **Conversas**, selecione **Chat web**. Não há dependência de provedores pagos. Com a chave do PIB configurada, o GPT-6 Luna interpreta e escreve as respostas. Sem chave, o Mac tenta o modelo Apple local compilado com Swift. As regras mantêm o atendimento básico quando a geração falha.
 
-## Pareamento
+## WhatsApp do PIB
 
-Em uma instalação limpa, rode `python3 init.py`. No arquivo `.env` gerado, edite `PIB_ACCOUNT` com o número de teste e `PIB_ALLOWED` com os participantes separados por vírgulas. Use DDI e DDD, somente dígitos, sem espaços. A conta do robô e os participantes devem ser diferentes. Não use as variáveis de outra aplicação. Após alterar o arquivo, reinicie o servidor com `./run.sh`.
+- Use exclusivamente a conta de teste e participantes autorizados. Com o arquivo `.env` já existente, preserve suas chaves. Na primeira instalação, `.venv/bin/python init.py` após criar o ambiente ou `./run.sh --web` gera as chaves, se o arquivo não existir. Pare o modo web antes de iniciar normalmente.
+- Preencha `PIB_ACCOUNT` com o número internacional só com dígitos e `PIB_ALLOWED` com os números autorizados separados por vírgulas, sem espaço. Não inclua o remetente. Nunca use dados de pacientes. Os campos `PIB_HOOK_SECRET` e `PIB_WAHA_KEY` devem ter pelo menos 32 caracteres e coincidir com os do contêiner exclusivo. O script preserva o contêiner existente. Uma mudança de chaves requer sincronizar sua configuração com o serviço.
+- Em [pareamento privado](http://127.0.0.1:8791/parear), fora da projeção, use **Aparelhos conectados** no WhatsApp de teste se aparecer o QR. Feche a página ao verificar a conta. WAHA NOWEB usa aparelho conectado e não é a API oficial da Meta.
+- O remetente autorizado inicia a conversa. A aplicação confere segredo, sessão, conta, LID ou telefone, direção e idade de até 180 segundos. Não atende grupos nem mídias. SAIR pausa e VOLTAR reabre. A consulta “minha reserva” só usa a própria conversa.
+- `Aceito pelo WAHA` indica aceite do transporte. A rotina consulta recibos recentes e só registra entrega ou leitura com correspondência única de texto, conversa e hora. Para consultar manualmente rode `.venv/bin/python reconcile.py`. Um envio incerto não é repetido e invalida a proposta. Uma reserva já gravada permanece no painel se a resposta falhar. Confira antes de repetir.
+- O volume Docker guarda a sessão. O banco `runtime/opria.sqlite3` guarda as conversas e registros locais. Ambos são privados. Não copie o diretório de trabalho inteiro para outro computador. Distribua somente os arquivos rastreados por Git.
 
-1. Com o Docker iniciado, abra [pareamento privado](http://127.0.0.1:8791/parear). O QR é atualizado automaticamente. Mantenha a tela fora do projetor.
-2. No celular exclusivo de teste, abra WhatsApp → Aparelhos conectados → Conectar um aparelho. Leia o QR. Feche a aba ao aparecer **Conta verificada**.
-3. Em **Operação**, confira **WhatsApp · Conectado**. Envie uma mensagem direta de texto pelo segundo celular autorizado. O painel não faz disparos. O cliente pode enviar **SAIR** e **VOLTAR**. A pausa não cancela pedido já concluído.
-4. Se aparecer **Conta bloqueada**, desvincule o aparelho incorreto pelo próprio celular. O servidor não autoriza a conta divergente. Se o QR expirar, recarregue a página privada. No fim do evento, pare o serviço e desvincule o aparelho pelo celular se não quiser manter o acesso.
+## Responder pelo site
 
-Configuração validada no Docker Desktop do Mac. O webhook usa `host.docker.internal` e segredo dedicado. Não exponha o painel à internet, à LAN ou a túneis. O chat web é uma ferramenta local do apresentador. A sessão Core chama-se `default` apenas dentro do contêiner exclusivo. O WAHA usa o WhatsApp como aparelho conectado e não é a API oficial da Meta.
+1. Abra **Conversas** e selecione a conversa iniciada pelo contato autorizado no WhatsApp.
+2. Clique em **Assumir conversa**. Isso encerra propostas em aberto e pausa a Lia só nesse contato, inclusive após fechar o painel. Reservas confirmadas permanecem intactas.
+3. Escreva a mensagem e envie. O envio é real no WhatsApp. Confira o estado abaixo da resposta antes de tentar novamente. Durante o atendimento da equipe, as mensagens ficam fora do modelo e não geram reservas ou lançamentos automáticos. SAIR bloqueia o envio até o cliente escrever VOLTAR.
+4. Selecione **Devolver à Lia**. Ela volta a responder a partir da próxima mensagem do cliente.
 
-## Decisões e limites
+Para ensaiar localmente, envie uma mensagem em **Chat web · cliente**. Abra **Chat web · equipe** em outra janela e assuma a conversa. Os dois modos são do painel privado de demonstração. Nunca compartilhe o painel com clientes.
 
-- Um SKU por pedido. O cliente pode pedir, por exemplo, **2 fones por 450 cada**. A proposta dura dez minutos. Use a confirmação explícita imediatamente depois de uma proposta vigente. Qualquer nova mensagem substitui a proposta anterior. Um simples “sim” não basta.
-- Cálculos em centavos e taxas em pontos-base. Piso em centavos = arredondar para cima `custo × 10000 / (10000 − taxa − margem mínima)`. A contribuição = preço menos custo e taxa variável. A regra utiliza frações exatas até registrar o total monetário. A margem não considera despesas fixas. Acima do preço de tabela, aplica-se a tabela. Quando o piso supera a tabela, o produto é bloqueado.
-- A IA classifica intenção e produto. Na ausência de oferta numérica, um pedido de desconto reduz em 5% o último valor válido ou o de tabela, limitado pelo piso. Respostas comerciais usam texto controlado, e os valores vêm exclusivamente do motor de regras. A IA não confirma compras. A edição de custo vale para propostas abertas e não altera pedidos concluídos.
-- Confirmação, estoque e pedido compartilham uma transação SQLite. Cada entrada é identificada por conversa e ID de mensagem. A mesma entrada não gera outra resposta em um reinício. Diante de um envio incerto, não há reenvio automático. Uma falha de processo no meio de uma operação pode deixar uma pendência para conferência. **Aceito pelo WAHA** indica aceitação pelo serviço. Para verificar recibos recentes, execute `.venv/bin/python reconcile.py` e recarregue a tela. O comando não reenvia nem reabre ofertas.
-- SQLite guarda conversas locais. O volume NOWEB guarda a sessão e pode conter histórico sincronizado do aparelho de teste. Essas duas áreas ficam fora do Git. A interface exibe até 120 turnos e 100 eventos, e o histórico persiste no banco. WAHA requer conta verificada, remetente autorizado e texto direto recente. Há validação por LID e consulta do telefone ao WAHA. Em uma lista com mais de um participante, a visualização prioriza o último contato.
-- Os pedidos desta demonstração não emitem nota fiscal, não reservam frete nem executam expedição.
+## Lia, a recepcionista virtual
 
-## Provedores opcionais
+O WhatsApp e o chat web usam o mesmo atendimento. A Lia interpreta o pedido e consulta o catálogo, a agenda e a negociação daquela pessoa. Pode sugerir dois horários livres, entender “o segundo” e rever uma proposta. A resposta em português é gerada pelo modelo com os fatos comerciais autorizados. A aplicação confere preços, nomes, dia e horários e os revalida ao gravar. Se os dados mudarem durante a chamada, a mensagem gerada é descartada.
 
-Use credenciais emitidas para o PIB. Preencha somente o arquivo privado e reinicie. Estas configurações habilitam chamadas de rede. Os adaptadores externos foram testados com HTTP simulado. As contas externas não foram validadas.
+**Conversas** mostra “GPT-6 Luna · conversa” para texto gerado e aceito e “GPT-6 Luna · interpretação” quando o modelo interpretou e o sistema escreveu. “Regras” inclui o recibo de reserva, comandos diretos e contingência. A indicação do modelo é independente do recibo do WhatsApp.
 
-| Serviço | Configuração no .env | Comportamento |
-|---|---|---|
-| [OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses) | `PIB_OPENAI_KEY`, opcionalmente `PIB_OPENAI_MODEL` | Classificação estruturada via Responses com store=false. Envia o texto atual com mascaramento básico de contatos. Pode haver consumo pago. Sem chave, usa o modelo Apple se disponível. Em falha, usa regras. |
-| [Omie](https://developer.omie.com.br/service-list/) | `PIB_OMIE_TEST=true`, `PIB_OMIE_KEY`, `PIB_OMIE_SECRET`, `PIB_OMIE_CUSTOMER`, `PIB_OMIE_ACCOUNT`, `PIB_OMIE_CATEGORY`, `PIB_OMIE_SKUS` | Use exclusivamente uma empresa de teste. O sinalizador não cria um sandbox. Cadastre IDs válidos do cliente fictício, conta, categoria e produtos. Exemplo de formato de mapeamento fictício: `AURA=101,PULSE=102,ORBIT=103,WAVE=104`. Importa preços por **Integrações → Atualizar preços** via ConsultarProduto. Exporta novos pedidos automaticamente via IncluirPedido. Não sincroniza custos ou estoque remoto. |
-| [Asaas Sandbox](https://docs.asaas.com/reference/criar-nova-cobranca) | `PIB_ASAAS_KEY`, `PIB_ASAAS_CUSTOMER` | Cliente de teste já cadastrado. Usa somente api-sandbox.asaas.com. Novos pedidos geram cobrança Pix de teste. Marque a cobrança como paga na interface sandbox, depois clique em **Conciliar**. O servidor confere ID, referência, cliente, valor e estado. Não há webhook de baixa. |
+A conversa pode usar até quatro trocas recentes da mesma pessoa, dentro de 30 minutos. O envio externo inclui trechos da conversa com mascaramento básico de contatos. Não use dados pessoais, médicos nem credenciais na demonstração. A pausa e a retomada delimitam o histórico. As chamadas usam `store=false`. Isso não é garantia de retenção zero pelo provedor.
 
-A configuração de um provedor não prova que ele está conectado. As chaves de teste devem pertencer a contas específicas, e o usuário deve conferir a empresa do Omie antes de habilitar a exportação. Um resultado ambíguo exige verificação pela referência do pedido no provedor antes de qualquer nova operação. Pedidos antigos não são exportados automaticamente.
+Exemplo de ensaio com dados fictícios
 
-## Testes
+1. “Oi, queria relaxar amanhã à tarde. O que você sugere?”
+2. Selecione um dos horários sugeridos dizendo “O segundo seria ótimo”.
+3. “Tem como melhorar esse preço?”
+4. Confira os termos e diga “Sim, pode marcar”. O sistema confere a agenda e a margem novamente. Um “sim” isolado só pode concluir uma proposta vigente imediatamente após uma pergunta de reserva gerada e validada, com envio aceito. Ao escolher horário, essa palavra sozinha não cria uma reserva.
 
-Depois da instalação, execute na raiz
+## Operação
+
+A agenda local é a única fonte de reservas. A clínica fictícia funciona das 9h às 18h, em intervalos de 30 minutos, até 90 dias à frente, no fuso de São Paulo. O profissional informado em cada serviço é a chave da disponibilidade. Reutilize o mesmo nome para serviços da mesma pessoa. O catálogo fica no botão de ajustes. Para serviços novos, use o nome completo no chat.
+
+Uma proposta vence em 10 minutos. CONFIRMO revalida a disponibilidade, a duração, o profissional e a margem sob transação SQLite imediata. O piso é arredondado para cima em centavos. O motor considera a taxa proporcional antes de arredondar a comissão na reserva. A edição do catálogo não altera reservas confirmadas. As referências A e D identificam o atendimento e a conta, respectivamente.
+
+A reserva gera um valor a receber. O recebimento anterior à realização entra como adiantamento. A realização reconhece receita e gera um custo variável a pagar. A baixa desse custo altera apenas a movimentação. Uma despesa operacional registrada já foi incorrida e só vira saída na baixa. O mês segue a hora do evento. As contas pendentes abrangem todos os períodos. Para demonstrar amanhã hoje, a realização simulada usa o instante do clique. Uma reserva não realizada e sem cobrança pode ser cancelada. Para um adiantamento simulado, estorne primeiro e cancele. Não há estorno externo automatizado.
+
+Em **Crédito**, arraste a barra ou toque no valor para digitar. Escolha o prazo ou use **Outro** para simular de 1 a 120 meses. Em **Ajustar**, altere a taxa, as parcelas atuais e a queda das entradas. Se o valor escolhido exceder a capacidade calculada, a tela indica a redução e usa o máximo estimado enquanto esse cenário estiver ativo.
+
+O exemplo inicial usa R$ 15 mil em 24 meses. A tela mostra a parcela média arredondada. O total usa o valor sem arredondamento intermediário. **Impacto no caixa** mostra quanto sobraria ou faltaria depois das parcelas atuais e da nova parcela. Expanda **Como calculamos a estimativa** para comparar o histórico com a queda simulada.
+
+A simulação considera separadamente os seis meses fictícios completos anteriores e não usa nomes ou reservas. Calcula a média de entradas menos saídas antes das parcelas, reduz as entradas no cenário de estresse, divide por 1,5 e subtrai a dívida mensal, com piso zero. Converte a parcela adicional em valor presente com parcelas fixas. Taxa zero multiplica parcela por prazo. Não há concessão, oferta ou envio de dados a instituições.
+
+## Integrações opcionais
+
+Use somente chaves do PIB. Deixe os campos vazios para a demonstração local.
+
+| Integração | Contrato disponível |
+|---|---|
+| OpenAI | `PIB_OPENAI_KEY` e `PIB_OPENAI_MODEL` ativam a interpretação e a redação com o modelo padrão `gpt-6-luna`. Em geral são até duas chamadas por turno com custo de API. A chave deve ficar apenas no arquivo local ignorado pelo Git. O motor nunca delega cálculos ou autorização ao modelo. |
+| [Asaas Sandbox](https://docs.asaas.com/reference/obter-qr-code-para-pagamentos-via-pix) | `PIB_ASAAS_KEY` e `PIB_ASAAS_CUSTOMER` habilitam **Gerar Pix de teste** e **Consultar Pix**. Só usa o host sandbox. Consulta o código de teste quando disponível. O recebimento exige GET com ID, referência, cliente, tipo, valor e estado RECEIVED correspondentes. Falha ambígua de criação exige conferência manual. Não pague um Pix real. |
+| [Omie Serviços](https://app.omie.com.br/api/v1/servicos/servico/) | Com `PIB_OMIE_TEST=true`, chave e segredo de empresa exclusivamente de teste, execute `.venv/bin/python verify_adapter.py omie 7` substituindo 7 pelo ID do serviço. Só consulta e valida o cadastro. Não importa produtos nem emite documentos. |
+| [Google Calendar](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) | `PIB_GOOGLE_TEST=true`, `PIB_GOOGLE_TOKEN` e `PIB_GOOGLE_CALENDAR` de calendário secundário exclusivo de teste. `.venv/bin/python verify_adapter.py google 34` consulta ocupação e tenta criar uma [cópia privada](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert) do agendamento A34, sem convidados, dados de cliente ou bloqueio de horário. É uma fotografia estática, sem sincronização ou atualização posterior. |
+
+## Ensaios e recomeço
+
+Pare o servidor com Ctrl+C. Execute `.venv/bin/python reset_demo.py` e depois `./run.sh`. O reset recusa a execução com a porta ocupada, arquiva a base anterior em `runtime/archives` e prepara nova base fictícia. Não altera o volume WhatsApp, o .env ou a base do Nexo. Evite reiniciar durante propostas ou cobranças pendentes. O reset também arquiva a memória de duplicatas do ensaio. Para retomar um arquivo, pare o servidor, arquive o ensaio atual e restaure uma cópia da base desejada.
 
 ```sh
 .venv/bin/python -m pytest -q
 (cd web && npm run build)
-```
-
-Para testar duas janelas Chrome com SQLite temporário e sem o WAHA real, inicie em outro terminal
-
-```sh
 .venv/bin/python -m tests.browser_server
+# Em outro terminal, com uma base temporária nova por execução
+(cd web && node e2e.mjs)
 ```
 
-Em seguida, execute `(cd web && node e2e.mjs)`. As capturas ficam em `runtime/browser/`. Reinicie o servidor temporário a cada rodada para voltar ao estoque inicial. A porta 8792 é usada apenas neste teste. Os testes de contratos usam transporte simulado, sem chaves.
+O servidor de teste temporário usa a porta 8792, sem WhatsApp nem chaves. As capturas saem em `runtime/browser`. O ensaio em Chrome usa duas janelas e emulação móvel. Os testes históricos usam o motor de referência em `tests/legacy` e o transporte WAHA compartilhado. A aplicação ativa não importa módulos de teste.
+
+
+Para testar a resposta manual em duas janelas, inicie `.venv/bin/python -m tests.desk` e execute `(cd web && node desk.mjs)` em outro terminal. A porta 8793 usa uma base descartável e simula o WAHA sem acessar a conta real.

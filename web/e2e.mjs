@@ -3,71 +3,195 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 const out = process.env.SCREEN_DIR || "../runtime/browser";
 fs.mkdirSync(out, { recursive: true });
+const base = "http://127.0.0.1:8792/";
 const b = await chromium.launch({ channel: "chrome" });
 try {
   const p = await b.newPage({ viewport: { width: 1440, height: 960 } }),
-    q = await b.newPage({ viewport: { width: 390, height: 844 } });
+    q = await b.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+  let sockets = 0,
+    interrupt;
+  await q.routeWebSocket("**/ws", (client) => {
+    const server = client.connectToServer();
+    sockets++;
+    interrupt = async () => {
+      await client.close({ code: 1012 });
+      await server.close();
+    };
+  });
   const errors = [];
-  for (const tab of [p, q]) {
-    tab.on("pageerror", (e) => errors.push(e.message));
-    await tab.goto("http://127.0.0.1:8792/");
-    await tab.waitForSelector(".decision");
-    await tab.evaluate(() => document.fonts.ready);
+  const btn = (p, name) => p.getByRole("button", { name, exact: true });
+  const click = (p, name) => btn(p, name).click();
+  const state = async () =>
+    await (await p.request.get(base + "api/state")).json();
+  const snap = async (tab, name) => {
+    assert(
+      await tab.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      name,
+    );
+    await tab.screenshot({
+      path: out + "/" + name + ".png",
+      fullPage: tab === p,
+    });
+  };
+  for (const t of [p, q]) {
+    t.on("pageerror", (e) => errors.push(e.message));
+    t.setDefaultTimeout(6000);
+    await t.goto(base);
+    await t.waitForSelector("h1");
+    await t.evaluate(() => document.fonts.ready);
   }
-  const say = async (text, n) => {
-    await p.getByLabel("Mensagem").fill(text);
-    await p.getByLabel("Enviar").click();
+  const before = await state();
+  const n = before.bookings.length;
+  await snap(p, "01-inicio");
+  await snap(q, "02-celular");
+  await click(q, "Conversas");
+  const say = async (text, i) => {
+    await q.getByLabel("Mensagem").fill(text);
+    await click(q, "Enviar");
     await q
       .locator(".turn")
-      .nth(n - 1)
-      .waitFor({ timeout: 24000 });
-    await p.waitForSelector(".compose input");
-    await p.waitForFunction(
-      () => !document.querySelector(".quick button").disabled,
+      .nth(i - 1)
+      .waitFor();
+    await q.waitForFunction(
+      () => document.querySelector(".compose input").value === "",
     );
   };
-  const snap = async (name, tab = p) => {
-    await tab.screenshot({ path: out + "/" + name + ".png", fullPage: true });
-  };
-  const state = async () =>
-    await (await p.request.get("http://127.0.0.1:8792/api/state")).json();
-  await say("Consegue o fone por 450?", 1);
-  assert.equal((await state()).talks[0].offer, 45000);
-  console.log(
-    "Motor usado na primeira oferta:",
-    (await state()).turns[0].engine,
-  );
-  await snap("01-oferta");
-  await p.getByText("Alterar custo e limites").click();
-  await p.getByLabel("Custo unitário").fill("360");
-  await p.getByText("Salvar alterações").click();
-  await q.getByText("Limite recalculado").waitFor();
+  await say("Limpeza de pele amanhã às 14h por R$ 150", 1);
+  await q.getByText(/Para agendar/).waitFor();
+  await click(p, "Configurações");
+  await p.locator(".visit").filter({ hasText: "Mínimo" }).first().click();
+  await p.getByLabel("Insumos (R$)").fill("90");
+  await snap(p, "03-custo");
+  await click(p, "Salvar serviço");
+  await p.locator("dialog").waitFor({ state: "hidden" });
   await say("CONFIRMO", 2);
-  assert.equal((await state()).orders.length, 0);
-  assert.match(await q.locator(".agent .bubble").last().innerText(), /480,00/);
-  await snap("02-recusada");
-  await say("Fechamos a 480?", 3);
+  await q.getByText(/O valor mudou/).waitFor();
+  await snap(q, "04-recusada");
+  assert.equal((await state()).bookings.length, n);
+  await say("Por R$ 180", 3);
   await say("CONFIRMO", 4);
-  const s = await state();
-  assert.deepEqual(
-    [s.orders.length, s.orders[0].total, s.orders[0].gain, s.products[0].stock],
-    [1, 48000, 9600, 23],
-  );
-  await snap("03-pedido");
-  await snap("04-mobile", q);
-  await p.getByRole("button", { name: "Pedidos", exact: true }).click();
-  await p.getByText("Simular baixa").click();
-  await p.getByText("Simulado", { exact: true }).waitFor();
-  await snap("05-baixa");
-  for (const tab of [p, q])
-    assert.equal(
-      await tab.evaluate(() => document.body.scrollWidth <= innerWidth),
-      true,
+  await q.getByText(/confirmada!/).waitFor();
+  await snap(q, "05-confirmada");
+  let a = await state();
+  assert.equal(a.bookings.length, n + 1);
+  const id = a.bookings[0].id;
+  assert.equal(a.money.net, before.money.net);
+  assert.equal(a.money.result, before.money.result);
+  assert.equal(a.money.due, before.money.due + 18000);
+  await click(p, "Agenda");
+  await click(p, "Próximo");
+  const visit = p.locator(".visit").filter({ hasText: "A" + id });
+  await visit.waitFor();
+  await snap(p, "06-agenda");
+  await visit.click();
+  await click(p, "Simular recebimento");
+  await p.locator("dialog").waitFor({ state: "hidden" });
+  const paid = await state();
+  assert.equal(paid.money.net, before.money.net + 18000);
+  assert.equal(paid.money.result, before.money.result);
+  await visit.click();
+  await click(p, "Simular realização");
+  await p.locator("dialog").waitFor({ state: "hidden" });
+  await click(p, "Dinheiro");
+  await snap(p, "07-dinheiro");
+  const done = await state();
+  assert.equal(done.money.result, before.money.result + 4500);
+  assert.equal(done.money.bills, before.money.bills + 13500);
+  await click(p, "Nova despesa");
+  await p.getByLabel("Descrição").fill("Lavanderia");
+  await p.getByLabel("Valor (R$)").fill("50");
+  await click(p, "Registrar despesa");
+  await p
+    .locator(".bill")
+    .filter({ hasText: "Lavanderia" })
+    .getByRole("button")
+    .click();
+  await p
+    .locator(".bill")
+    .filter({ hasText: "Lavanderia" })
+    .waitFor({ state: "hidden" });
+  assert.equal((await state()).money.net, paid.money.net - 5000);
+  await click(q, "Fechar");
+  await interrupt();
+  await q.getByRole("alert").waitFor();
+  await q.getByText(/Atualização ao vivo/).waitFor();
+  assert(sockets >= 2);
+  console.log("WebSocket reconnected without reload", sockets);
+  for (const t of [p, q]) {
+    await click(t, "Crédito");
+    const amount = t.getByRole("slider", { name: "Valor a simular" });
+    const result = async (n) =>
+      t.locator(".repayment").filter({ hasText: n }).waitFor();
+    await result("793,07");
+    await snap(t, t === p ? "08-credito" : "09-credito-celular");
+    await amount.press("End");
+    await result("1.388,88");
+    await t.locator(".principal").filter({ hasText: "26.269,17" }).waitFor();
+    await amount.press("Home");
+    await result("0,00");
+    await t.getByRole("button", { name: /Editar valor/ }).click();
+    await t
+      .getByLabel("Valor a simular (R$)", { exact: true })
+      .fill("99.999,99");
+    await click(t, "Aplicar");
+    await t.getByRole("alert").waitFor();
+    await t
+      .getByLabel("Valor a simular (R$)", { exact: true })
+      .fill("15.000,00");
+    await click(t, "Aplicar");
+    await result("793,07");
+    await click(t, "6x");
+    await t.locator(".principal").filter({ hasText: "7.779,71" }).waitFor();
+    await click(t, "Outro prazo");
+    await t.getByLabel("Prazo (meses)").fill("121");
+    await click(t, "Aplicar");
+    await t.getByRole("alert").waitFor();
+    await t.getByLabel("Prazo (meses)").fill("30");
+    await click(t, "Aplicar");
+    await result("30x");
+    await click(t, "Ajustar");
+    await t.getByLabel("Juros mensais (%)").fill("0");
+    await click(t, "Aplicar");
+    await result("500,00");
+    await t.locator(".full-cost").filter({ hasText: "15.000,00" }).waitFor();
+    await click(t, "Ajustar");
+    await t.getByLabel("Queda nas entradas (%)").fill("100");
+    await click(t, "Aplicar");
+    await t.getByText(/não há espaço/).waitFor();
+    assert(await amount.isDisabled());
+    await click(t, "Restaurar simulação");
+    await result("793,07");
+    await t.getByText("Como calculamos a estimativa").click();
+    await t.getByText("Histórico fictício de 6 meses").click();
+    await t.getByText("Parcela máxima").waitFor();
+    assert(
+      await t.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
     );
+    console.log("Simulador OK", t.viewportSize());
+    await click(t, "Agenda");
+    await click(t, "7 dias");
+    await snap(t, t === q ? "10-agenda-celular" : "11-semana");
+    await click(t, "Dinheiro");
+    await snap(t, t === q ? "12-dinheiro-celular" : "13-despesa");
+  }
   assert.deepEqual(errors, []);
-  console.log(
-    "PASS · Chrome 1440 + 390 · WebSocket / edição / recusa / confirmação / estoque / baixa local",
-  );
+  const facts = {
+    before: before.money,
+    booked: a.money,
+    paid: paid.money,
+    done: done.money,
+    errors,
+  };
+  fs.writeFileSync(out + "/financeiro.json", JSON.stringify(facts, null, 2));
+  console.log("Chrome OK", facts);
 } finally {
   await b.close();
 }

@@ -1,70 +1,108 @@
-export type Product = {
+export type Service = {
   sku: string;
   name: string;
-  cost: number;
+  staff: string;
+  duration: number;
   price: number;
-  stock: number;
-  minimum: number;
+  cost: number;
   fee: number;
+  minimum: number;
   floor: number;
 };
-export type EventRow = {
+export type Booking = Service & {
   id: number;
   peer: string;
-  sku: string;
-  at: number;
-  kind: string;
-  title: string;
-  detail: string;
-  metrics: {
-    price?: number;
-    cost: number;
-    floor: number;
-    minimum: number;
-    fee: number;
-    gain: number;
-  };
-};
-export type Order = {
-  id: number;
-  sku: string;
-  at: number;
-  peer: string;
-  total: number;
-  gain: number;
-  qty: number;
-  price: number;
+  day: string;
+  start: number;
+  status: string;
   payment: string;
-  erp: string;
+  gain: number;
   charge: string | null;
-};
-export type Turn = {
-  id: number;
-  peer: string;
-  body: string;
-  reply: string;
-  at: number;
-  delivery: string;
-  engine: string;
-  sku: string;
+  checkout: string | null;
 };
 export type State = {
-  products: Product[];
-  events: EventRow[];
-  orders: Order[];
-  turns: Turn[];
-  talks: {
-    peer: string;
-    sku: string;
-    offer: number;
-    expires: number;
-    paused: number;
-  }[];
   wa: string;
   ai: string;
-  erp: string;
   pay: string;
+  erp: string;
+  today: string;
+  minute: number;
+  services: Service[];
+  offers: (Service & {
+    offer: number;
+    day: string;
+    start: number;
+    peer: string;
+  })[];
+  bookings: Booking[];
+  threads: { peer: string; manual: number; paused: number; waiting: number }[];
+  turns: {
+    id: number;
+    peer: string;
+    body: string;
+    reply: string;
+    engine: string;
+    delivery: string;
+    at: number;
+  }[];
+  money: {
+    income: number;
+    out: number;
+    net: number;
+    due: number;
+    bills: number;
+    result: number;
+    advances: number;
+    revenue: number;
+    costs: number;
+    overhead: number;
+    contracted: number;
+  };
+  ledger: {
+    id: number;
+    at: string;
+    amount: number;
+    kind: string;
+    title: string;
+    source: string;
+  }[];
+  expenses: { id: number; amount: number; title: string; paid: number }[];
+  contributions: {
+    name: string;
+    count: number;
+    gain: number;
+    revenue: number;
+  }[];
 };
+export type Estimate = { cash: number; payment: number; value: number };
+export type Simulation = {
+  insufficient?: boolean;
+  quote: {
+    amount: number;
+    installment: number;
+    total: number;
+    interest: number;
+    remaining: number;
+  };
+  coverage: string;
+  history: { month: string; income: number; out: number }[];
+  base: Estimate;
+  stress: Estimate;
+};
+export const day = (s: string) => new Date(s.slice(0, 10) + "T12:00:00");
+export const shift = (s: string, n: number) => {
+  let d = day(s);
+  d.setDate(d.getDate() + n);
+  return d.toLocaleDateString("sv-SE");
+};
+export const short = (s: string) =>
+  day(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+export const time = (n: number) =>
+  String(Math.floor(n / 60)).padStart(2, "0") +
+  ":" +
+  String(n % 60).padStart(2, "0");
+export const cents = (s: string) =>
+  Math.round(Number(s.replace(",", ".")) * 100);
 export const brl = (n: number) =>
   (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const pct = (n: number) => n.toFixed(1).replace(".", ",") + "%";

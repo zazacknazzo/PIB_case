@@ -8,7 +8,7 @@ from app.main import create
 
 with TemporaryDirectory() as root:
     uvicorn.run(
-        create(root + "/qa.db", {"local": True}, port=8792),
+        create(root + "/qa.db", {"demo": True}, port=8792),
         host="127.0.0.1",
         port=8792,
         access_log=False,

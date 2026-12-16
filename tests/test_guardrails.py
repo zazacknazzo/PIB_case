@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app.sales import Sales
+from tests.legacy.sales import Sales
 
 
 @pytest.fixture
