@@ -10,12 +10,6 @@
   --pitch: 20px;
   --gutter: 16px;
 }
-.credit .disclosure {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 16px;
-}
 .credit svg {
   flex-shrink: 0;
 }
@@ -345,10 +339,6 @@
     font-size: 14px;
     gap: 8px;
   }
-  .credit .disclosure {
-    font-size: 12px;
-    line-height: 1.45;
-  }
   .choose h3 {
     margin: 16px 0 8px;
     font-size: 15px;
@@ -446,5 +436,107 @@
   }
   header .buttons {
     gap: 4px;
+  }
+}
+
+.credit .limit,
+.credit .scenarios {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.15fr 1fr;
+  padding: 24px 28px;
+  gap: var(--gutter);
+}
+.credit .limit {
+  background: linear-gradient(108deg, #dce9d9, #edf3e9);
+  color: var(--forest);
+  margin: 0 0 var(--gutter);
+  border: none;
+}
+.limit h2,
+.scenarios h2 {
+  margin: 0;
+}
+.limit strong {
+  display: block;
+  font-size: clamp(32px, 4vw, 52px);
+  letter-spacing: -0.055em;
+  line-height: 1.35;
+}
+.limit small,
+.scenarios small {
+  color: #465f54;
+}
+.limit b {
+  display: block;
+  font-size: 21px;
+  letter-spacing: -0.03em;
+}
+.limit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  min-height: 40px;
+  text-underline-offset: 4px;
+}
+.credit .scenarios {
+  margin: var(--gutter) 0 0;
+  scroll-margin: 96px;
+}
+.scenario-bar {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  padding: 6px 0;
+}
+.scenario-bar i {
+  display: block;
+  width: 100%;
+  background: var(--wash);
+  height: 9px;
+  border-radius: 8px;
+}
+.scenario-bar i i {
+  background: #338161;
+}
+.scenario-bar:first-child i i {
+  background: #927035;
+}
+.scenario-bar:last-child i i {
+  background: #193f35;
+}
+@media (max-width: 839px) {
+  .credit .limit,
+  .credit .scenarios {
+    grid-template-columns: 1fr;
+    padding: 18px 20px;
+    gap: 10px;
+  }
+  .limit small {
+    font-size: 12px;
+    display: block;
+  }
+  .limit div + div {
+    border-top: 1px solid #193f3526;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    font-size: 13px;
+    padding-top: 10px;
+  }
+  .limit b {
+    font-size: 16px;
+  }
+  .limit a {
+    grid-area: 1/2/3/3;
+  }
+  .scenario-bar {
+    font-size: 13px;
+    grid-template-columns: 60px 1fr auto;
+    gap: 8px;
   }
 }

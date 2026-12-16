@@ -21,6 +21,7 @@ export type Booking = Service & {
   checkout: string | null;
 };
 export type State = {
+  monthlyDebt: number | null;
   wa: string;
   ai: string;
   pay: string;
@@ -77,6 +78,43 @@ export type State = {
 export type Estimate = { cash: number; payment: number; value: number };
 export type Simulation = {
   insufficient?: boolean;
+  gaps: string[];
+  calculated: string;
+  blocked: boolean;
+  optimistic: Estimate;
+  projection: {
+    month: string;
+    stress: number;
+    base: number;
+    optimistic: number;
+    booked: number;
+    capacity: number;
+  }[];
+  policy: {
+    costPressure: number;
+    cancellations: number;
+    upside: number;
+    haircut: number;
+  };
+  factors: {
+    weakest: string;
+    weight: number;
+    measurable: boolean;
+    bills: number;
+    trend: number;
+    volatility: number | null;
+    needs: number;
+    reserve: number | null;
+    operations: Record<
+      | "margin"
+      | "concentration"
+      | "realization"
+      | "collection"
+      | "occupancy"
+      | "cancellation",
+      number | null
+    >;
+  };
   quote: {
     amount: number;
     installment: number;

@@ -46,6 +46,29 @@ try {
     await t.waitForSelector("h1");
     await t.evaluate(() => document.fonts.ready);
   }
+  const simulate = async (months = 24) =>
+    (
+      await p.request.post(base + "api/credit", {
+        data: { months, rate: 200, debt: 50000, stress: 1000 },
+      })
+    ).json();
+  const currency = (v) =>
+    (v / 100).toLocaleString("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  const trace = {};
+  const record = async (step) => {
+    const r = await simulate();
+    trace[step] = {
+      cash: r.factors.currentNet,
+      forecast: r.stress.cash,
+      capacity: r.stress.payment,
+      limit: r.stress.value,
+      digest: r.digest,
+    };
+  };
+  await record("initial");
   const before = await state();
   const n = before.bookings.length;
   await snap(p, "01-inicio");
@@ -79,6 +102,7 @@ try {
   await q.getByText(/confirmada!/).waitFor();
   await snap(q, "05-confirmada");
   let a = await state();
+  await record("booked");
   assert.equal(a.bookings.length, n + 1);
   const id = a.bookings[0].id;
   assert.equal(a.money.net, before.money.net);
@@ -93,6 +117,7 @@ try {
   await click(p, "Simular recebimento");
   await p.locator("dialog").waitFor({ state: "hidden" });
   const paid = await state();
+  await record("paid");
   assert.equal(paid.money.net, before.money.net + 18000);
   assert.equal(paid.money.result, before.money.result);
   await visit.click();
@@ -101,12 +126,15 @@ try {
   await click(p, "Dinheiro");
   await snap(p, "07-dinheiro");
   const done = await state();
+  await record("done");
   assert.equal(done.money.result, before.money.result + 4500);
   assert.equal(done.money.bills, before.money.bills + 13500);
   await click(p, "Nova despesa");
   await p.getByLabel("Descrição").fill("Lavanderia");
   await p.getByLabel("Valor (R$)").fill("50");
   await click(p, "Registrar despesa");
+  await p.locator(".bill").filter({ hasText: "Lavanderia" }).waitFor();
+  await record("planned");
   await p
     .locator(".bill")
     .filter({ hasText: "Lavanderia" })
@@ -117,22 +145,41 @@ try {
     .filter({ hasText: "Lavanderia" })
     .waitFor({ state: "hidden" });
   assert.equal((await state()).money.net, paid.money.net - 5000);
+  await record("settled");
   await click(q, "Fechar");
   await interrupt();
   await q.getByRole("alert").waitFor();
   await q.getByText(/Atualização ao vivo/).waitFor();
   assert(sockets >= 2);
   console.log("WebSocket reconnected without reload", sockets);
+  assert.equal(trace.planned.cash, trace.done.cash);
+  assert.equal(trace.settled.cash, trace.planned.cash - 5000);
+  assert.notEqual(trace.settled.limit, trace.done.limit);
+  const full = await simulate(),
+    short = await simulate(6);
   for (const t of [p, q]) {
     await click(t, "Crédito");
+    await t
+      .locator(".limit strong")
+      .filter({ hasText: currency(full.stress.value) })
+      .waitFor();
     const amount = t.getByRole("slider", { name: "Valor a simular" });
     const result = async (n) =>
       t.locator(".repayment").filter({ hasText: n }).waitFor();
     await result("793,07");
+    const widths = await t
+      .locator(".scenario-bar i i")
+      .evaluateAll((nodes) =>
+        nodes.map((n) => n.getBoundingClientRect().width),
+      );
+    assert(widths[0] > 10 && widths[0] < widths[1] && widths[1] < widths[2]);
     await snap(t, t === p ? "08-credito" : "09-credito-celular");
     await amount.press("End");
-    await result("1.388,88");
-    await t.locator(".principal").filter({ hasText: "26.269,17" }).waitFor();
+    await result(currency(full.stress.payment));
+    await t
+      .locator(".principal")
+      .filter({ hasText: currency(full.stress.value) })
+      .waitFor();
     await amount.press("Home");
     await result("0,00");
     await t.getByRole("button", { name: /Editar valor/ }).click();
@@ -147,7 +194,10 @@ try {
     await click(t, "Aplicar");
     await result("793,07");
     await click(t, "6x");
-    await t.locator(".principal").filter({ hasText: "7.779,71" }).waitFor();
+    await t
+      .locator(".principal")
+      .filter({ hasText: currency(short.stress.value) })
+      .waitFor();
     await click(t, "Outro prazo");
     await t.getByLabel("Prazo (meses)").fill("121");
     await click(t, "Aplicar");
@@ -168,7 +218,7 @@ try {
     await click(t, "Restaurar simulação");
     await result("793,07");
     await t.getByText("Como calculamos a estimativa").click();
-    await t.getByText("Histórico fictício de 6 meses").click();
+    await t.getByText("Histórico de 6 meses").click();
     await t.getByText("Parcela máxima").waitFor();
     assert(
       await t.evaluate(
@@ -182,8 +232,39 @@ try {
     await click(t, "Dinheiro");
     await snap(t, t === q ? "12-dinheiro-celular" : "13-despesa");
   }
+  await click(q, "Crédito");
+  await q
+    .locator(".limit strong")
+    .filter({ hasText: currency(full.stress.value) })
+    .waitFor();
+  const expense = await p.request.post(base + "api/expenses", {
+    data: { title: "Manutenção", amount: 20000, key: "live" },
+  });
+  assert(expense.ok());
+  const revised = await simulate();
+  assert(revised.stress.value < full.stress.value);
+  await q
+    .locator(".limit strong")
+    .filter({ hasText: currency(revised.stress.value) })
+    .waitFor();
+  await record("live");
+  await p.route("**/api/credit", (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  );
+  await click(p, "Crédito");
+  await p.getByText(/Não foi possível atualizar/).waitFor();
+  await p.unroute("**/api/credit");
+  await p.route("**/api/credit", (route) =>
+    route.fulfill({
+      json: { insufficient: true, gaps: ["Fechamento pendente."] },
+    }),
+  );
+  await click(p, "Tentar novamente");
+  await p.getByText(/Ainda faltam dados/).waitFor();
+  await p.unroute("**/api/credit");
   assert.deepEqual(errors, []);
   const facts = {
+    trace,
     before: before.money,
     booked: a.money,
     paid: paid.money,

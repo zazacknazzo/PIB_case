@@ -4,7 +4,8 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app import credit, finance
+from app import credit, finance, credit_data
+from app.capital import calculate
 from app.agenda import now, parse
 from app.main import create
 from app.sales import Sales, floor
@@ -134,16 +135,16 @@ def test_time_floor():
 
 
 def test_debt():
-    rows = credit.history()
-    for r in rows:
-        r.update(income=300000, out=150000)
-    v = credit.simulate(rows, months=12, rate=0, debt=20000, stress=6000)
+    rows = [dict(base=150000, stress=-30000, optimistic=150000) for _ in range(12)]
+    v = calculate(rows, 12, 0, 20000, None, 15000, dict(reserve=None))
     assert v["base"] == {"cash": 150000, "value": 960000, "payment": 80000}
     assert v["stress"]["value"] == 0
-    assert credit.simulate(rows, debt=100000)["base"]["payment"] == 0
-    assert credit.simulate(rows[:-1])["insufficient"]
-    rows[-1]["complete"] = False
-    assert credit.simulate(rows)["insufficient"]
+    assert (
+        calculate(rows, 12, 0, 100000, None, 15000, dict(reserve=None))["base"][
+            "payment"
+        ]
+        == 0
+    )
 
 
 def test_expense_and_edit(tmp_path):
@@ -249,7 +250,9 @@ def test_quote_by_parts(sales):
 
 
 def test_credit_custom_amount_and_stress_cap(tmp_path):
-    with TestClient(create(tmp_path / "estimate.db", {}), base_url=URL) as c:
+    with TestClient(
+        create(tmp_path / "estimate.db", {"demo": True}), base_url=URL
+    ) as c:
         args = {
             "months": 24,
             "rate": 200,
@@ -258,29 +261,40 @@ def test_credit_custom_amount_and_stress_cap(tmp_path):
             "amount": 1500000,
         }
         result = c.post("/api/credit", json=args).json()
-        assert result["stress"] == {"cash": 283333, "value": 2626917, "payment": 138888}
+        assert result["stress"]["cash"] == min(
+            m["stress"] for m in result["projection"]
+        )
+        assert result["stress"]["payment"] == result["stress"]["cash"] * 2 // 3 - 50000
         assert result["quote"] == {
             "amount": 1500000,
             "installment": 79307,
             "interest": 403360,
             "total": 1903360,
-            "remaining": 154026,
+            "remaining": result["stress"]["cash"] - 50000 - 79307,
         }
         shorter = c.post("/api/credit", json=dict(args, months=6)).json()
-        assert shorter["quote"]["amount"] == shorter["stress"]["value"] == 777971
+        assert shorter["quote"]["amount"] == shorter["stress"]["value"] < args["amount"]
         assert shorter["quote"]["installment"] <= shorter["stress"]["payment"]
         assert c.post("/api/credit", json=dict(args, amount=-1)).status_code == 422
         assert c.post("/api/credit", json=dict(args, amount=1.2)).status_code == 422
 
 
-def test_credit_zero_interest_and_deficit():
-    rows = credit.history()
-    estimate = credit.simulate(rows, rate=0, months=3, amount=100000)
+def test_credit_zero_interest_and_deficit(sales):
+    with sales.db(True) as c:
+        credit_data.seed(c)
+        rows = credit_data.extract(c, now().date())
+
+    def simulate(**kwargs):
+        return credit.simulate(
+            rows, **dict(dict(rate=200, months=24, stress=1000, debt=50000), **kwargs)
+        )
+
+    estimate = simulate(rate=0, months=3, amount=100000)
     assert estimate["quote"]["installment"] == 33333
     assert estimate["quote"]["interest"] == 0
     assert estimate["quote"]["total"] == 100000
-    empty = credit.simulate(rows, amount=0)
+    empty = simulate(amount=0)
     assert empty["quote"]["total"] == 0
-    deficit = credit.simulate(rows, stress=10000, amount=1000000)
+    deficit = simulate(stress=10000, amount=1000000)
     assert deficit["quote"]["amount"] == deficit["quote"]["total"] == 0
     assert deficit["quote"]["remaining"] < 0

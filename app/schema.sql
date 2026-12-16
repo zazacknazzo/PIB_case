@@ -11,3 +11,22 @@ CREATE TABLE IF NOT EXISTS demo(version PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS suggestions(peer TEXT PRIMARY KEY,slots TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS handoffs(peer TEXT PRIMARY KEY REFERENCES talks(peer));
 CREATE INDEX IF NOT EXISTS by_peer ON turns(peer,id);
+
+-- One reconciled close per business/month. NULL is unknown, never a paid zero.
+CREATE TABLE IF NOT EXISTS credit_close(
+ business TEXT NOT NULL CHECK(business='orla-demo'),
+ month TEXT NOT NULL, origin TEXT NOT NULL CHECK(origin='synthetic-v1'),
+ updated TEXT NOT NULL, complete INTEGER NOT NULL CHECK(complete IN (0,1)),
+ receipts INTEGER, advances INTEGER, refunds INTEGER, revenue INTEGER,
+ variable INTEGER, fixed INTEGER, taxes INTEGER, working INTEGER, withdrawals INTEGER,
+ borrowing INTEGER, amortization INTEGER, interest INTEGER,
+ PRIMARY KEY(business,month)
+);
+CREATE TABLE IF NOT EXISTS credit_profile(
+ business TEXT PRIMARY KEY CHECK(business='orla-demo'),
+ reserve INTEGER, minimum INTEGER
+);
+CREATE TABLE IF NOT EXISTS credit_audit(
+ digest TEXT PRIMARY KEY, calculated TEXT NOT NULL,
+ version TEXT NOT NULL, inputs TEXT NOT NULL, result TEXT NOT NULL
+);

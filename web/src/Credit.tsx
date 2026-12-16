@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Pencil,
-  Info,
+  ArrowDown,
   ChevronDown,
   SlidersHorizontal,
   History,
@@ -11,18 +11,17 @@ import {
   TrendingDown,
   RotateCcw,
 } from "lucide-react";
-import { brl, call, cents, day, type Simulation } from "./api";
+import { brl, call, cents, day, type Simulation, type State } from "./api";
 import { Sheet } from "./Sheet";
 import "./credit.css";
 
-const initial = {
+const defaults = {
   amount: 1500000,
   months: 24,
   rate: 200,
-  debt: 50000,
   stress: 1000,
 };
-type Terms = typeof initial;
+type Terms = typeof defaults & { debt: number };
 type Edit = "amount" | "months" | "scenario";
 const presets = [6, 12, 18, 24, 36];
 const pct = (n: number) => (n / 100).toLocaleString("pt-BR") + "%";
@@ -124,8 +123,8 @@ function Editor({
         )}
         {kind === "scenario" && (
           <small>
-            Use as parcelas de outras dívidas. A queda reduz apenas as entradas,
-            mantendo as despesas.
+            Informe o total mensal das outras dívidas. Usamos o mesmo valor em
+            todos os meses.
           </small>
         )}
         {error && (
@@ -139,6 +138,40 @@ function Editor({
   );
 }
 
+const month = (d: string) =>
+  day(d).toLocaleDateString("pt-BR", { month: "short", year: "numeric" });
+const percentage = (n: number | null) =>
+  n === null ? "sem histórico" : pct(n);
+
+function Scenarios({ result }: { result: Simulation }) {
+  const values = [result.stress.cash, result.base.cash, result.optimistic.cash];
+  const max = Math.max(1, ...values.map(Math.abs));
+  return (
+    <section className="scenarios" id="cenarios">
+      <div>
+        <h2>Caixa antes das parcelas</h2>
+        <small>Menor valor mensal em cada cenário</small>
+      </div>
+      <div>
+        {values.map((v, i) => (
+          <div className="scenario-bar" key={i}>
+            <span>{["Adverso", "Base", "Otimista"][i]}</span>
+            <i>
+              <i
+                style={{
+                  width: (Math.abs(v) / max) * 100 + "%",
+                  background: v < 0 ? "#a04430" : undefined,
+                }}
+              />
+            </i>
+            <b>{brl(v)}</b>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Explanation({ result, terms }: { result: Simulation; terms: Terms }) {
   return (
     <div className="credit-more">
@@ -149,14 +182,53 @@ function Explanation({ result, terms }: { result: Simulation; terms: Terms }) {
           <ChevronDown />
         </summary>
         <p>
-          Usamos a média de entradas menos saídas de seis meses completos. Com a
-          queda de {pct(terms.stress)}, as despesas continuam iguais.
-          Agendamentos futuros ficam fora da conta.
+          Partimos de seis meses completos da Clínica Orla e ajustamos a
+          projeção com os recebimentos e pagamentos deste mês. A previsão cobre{" "}
+          {result.projection.length} meses. No cenário adverso, o mês que limita
+          a parcela é {month(result.factors.weakest)}.
+        </p>
+        <p>
+          As entradas comuns caem {pct(terms.stress)} e os custos sobem{" "}
+          {pct(result.policy.costPressure)}. Na agenda, aplicamos uma única
+          redução de {pct(Math.max(terms.stress, result.policy.cancellations))}{" "}
+          por cancelamentos. No cenário otimista, as entradas comuns crescem{" "}
+          {pct(result.policy.upside)}.
+        </p>
+        <p>
+          {result.factors.measurable ? (
+            <>
+              Consideramos {pct(result.factors.weight)} do valor agendado ainda
+              a receber. Usamos a realização de{" "}
+              {percentage(result.factors.operations.realization)}, o recebimento
+              de {percentage(result.factors.operations.collection)} e uma margem
+              de segurança de {pct(result.policy.haircut)}.
+            </>
+          ) : (
+            "Ainda não há histórico de realização e recebimento. Desconsideramos as entradas da agenda."
+          )}{" "}
+          Horários reservados substituem parte da previsão. Adiantamentos já
+          recebidos ficam fora das entradas futuras.
+        </p>
+        <p>
+          Reservamos {brl(result.factors.needs)} por mês para impostos, capital
+          de giro e retiradas. As contas em aberto de{" "}
+          {brl(result.factors.bills)} reduzem o caixa do primeiro mês.{" "}
+          {result.factors.reserve === null
+            ? "Reserva de caixa não informada."
+            : "Reserva informada de " + brl(result.factors.reserve) + "."}
+        </p>
+        <p>
+          Ajuste de tendência de {brl(result.factors.trend)} por mês. Variação
+          das entradas de {percentage(result.factors.volatility)}. Ocupação do
+          mês de {percentage(result.factors.operations.occupancy)}, margem dos
+          serviços realizados de {percentage(result.factors.operations.margin)}{" "}
+          e participação do principal serviço de{" "}
+          {percentage(result.factors.operations.concentration)}.
         </p>
         <div className="comparison">
           <span></span>
-          <b>Histórico</b>
-          <b>Com queda</b>
+          <b>Base</b>
+          <b>Adverso</b>
           {(["cash", "payment", "value"] as const).map((k, i) => (
             <div key={k}>
               <span>
@@ -169,8 +241,9 @@ function Explanation({ result, terms }: { result: Simulation; terms: Terms }) {
         </div>
         <p>
           Dividimos o caixa mensal por {result.coverage} para deixar uma folga.
-          Depois, descontamos as parcelas atuais de {brl(terms.debt)}. O que
-          sobra define a maior parcela nova nesta simulação.
+          Depois, descontamos as parcelas atuais de {brl(terms.debt)},
+          constantes durante o prazo. O que sobra define a maior parcela nova
+          nesta simulação.
         </p>
         <p>
           O valor máximo é o valor presente dessas parcelas, com os juros e o
@@ -178,20 +251,40 @@ function Explanation({ result, terms }: { result: Simulation; terms: Terms }) {
           isso pode haver diferença de centavos.
         </p>
         <small>
-          Não há contratação. Uma eventual concessão dependeria da análise de
-          uma instituição autorizada.
+          Cálculo de {new Date(result.calculated).toLocaleString("pt-BR")}, com
+          fechamentos demonstrativos importados e registros da agenda e do
+          caixa.
         </small>
       </details>
       <details>
         <summary>
+          <CalendarDays />
+          Projeção mês a mês
+          <ChevronDown />
+        </summary>
+        <div className="comparison">
+          <span>Mês</span>
+          <b>Base</b>
+          <b>Adverso</b>
+          {result.projection.map((r) => (
+            <div key={r.month}>
+              <span>{month(r.month)}</span>
+              <b>{brl(r.base)}</b>
+              <b>{brl(r.stress)}</b>
+            </div>
+          ))}
+        </div>
+      </details>
+      <details>
+        <summary>
           <History />
-          Histórico fictício de 6 meses
+          Histórico de {result.history.length} meses
           <ChevronDown />
         </summary>
         <div className="comparison">
           <span>Mês</span>
           <b>Entrou</b>
-          <b>Saiu</b>
+          <b>Gastos e reservas</b>
           {result.history.map((h) => (
             <div key={h.month}>
               <span>
@@ -210,7 +303,8 @@ function Explanation({ result, terms }: { result: Simulation; terms: Terms }) {
   );
 }
 
-export function Credit() {
+export function Credit({ revision }: { revision: State }) {
+  const initial = { ...defaults, debt: revision.monthlyDebt ?? 0 };
   const [terms, set] = useState(initial);
   const [edit, open] = useState<Edit>();
   const [snapshot, show] = useState<{ terms: Terms; result: Simulation }>();
@@ -220,7 +314,10 @@ export function Credit() {
     fail(false);
     const timer = setTimeout(
       () =>
-        call("credit", terms)
+        call(
+          "credit",
+          revision.monthlyDebt === null ? { ...terms, debt: null } : terms,
+        )
           .then((result) => {
             if (active) show({ terms, result });
           })
@@ -233,7 +330,7 @@ export function Credit() {
       active = false;
       clearTimeout(timer);
     };
-  }, [terms]);
+  }, [terms, revision]);
   if (failed)
     return (
       <section role="alert">
@@ -248,12 +345,12 @@ export function Credit() {
   if (result.insufficient)
     return (
       <section role="status">
-        Ainda faltam dados. A simulação precisa de seis meses completos de
-        entradas e saídas.
+        Ainda faltam dados. {result.gaps[0]} A simulação precisa de seis meses
+        completos e das parcelas atuais.
       </section>
     );
   const { stress, quote } = result;
-  const limit = stress.value;
+  const limit = Math.min(99999999, stress.value);
   const value = Math.min(terms.amount, limit);
   const pending = terms !== applied;
   const unit = limit < 100000 ? 100 : 10000;
@@ -271,10 +368,22 @@ export function Credit() {
   const close = () => open(undefined);
   return (
     <div className="credit">
-      <small className="disclosure">
-        <Info size={16} />
-        Simulação com dados fictícios. Não é oferta nem aprovação de crédito.
-      </small>
+      <section className="limit">
+        <div>
+          <h2>Seu limite estimado</h2>
+          <strong>{brl(stress.value)}</strong>
+          <small>
+            Simulação com dados demonstrativos. Não é oferta de crédito.
+          </small>
+        </div>
+        <div>
+          <span>Parcela sustentável</span>
+          <b>{brl(stress.payment)} por mês</b>
+          <a href="#cenarios">
+            Ver detalhes <ArrowDown size={16} />
+          </a>
+        </div>
+      </section>
       <div className="calculator">
         <section className="choose">
           <h2>Quanto você quer simular?</h2>
@@ -318,7 +427,9 @@ export function Credit() {
           </div>
           {!limit ? (
             <p className="cap">
-              Com essas condições, não há espaço para uma nova parcela.
+              {result.blocked
+                ? "A reserva está abaixo do mínimo necessário."
+                : "Com essas condições, não há espaço para uma nova parcela."}
             </p>
           ) : applied.amount > limit && !pending ? (
             <small className="cap">
@@ -392,7 +503,7 @@ export function Credit() {
           </div>
           <div className="condition">
             <Percent />
-            Juros mensais<b>{pct(applied.rate)}</b>
+            Taxa hipotética<b>{pct(applied.rate)}</b>
           </div>
           <div className="condition">
             <CalendarDays />
@@ -409,8 +520,8 @@ export function Credit() {
             {applied.stress
               ? "Com queda de " + pct(applied.stress) + " nas entradas"
               : "Sem queda nas entradas"}
-            , o caixa antes das parcelas seria de <b>{brl(stress.cash)}</b> por
-            mês.
+            , o caixa antes das parcelas chegaria a <b>{brl(stress.cash)}</b> no
+            mês mais apertado.
           </small>
           {quote.remaining >= 0 && stress.cash > 0 && (
             <div className="split" aria-hidden="true">
@@ -430,6 +541,7 @@ export function Credit() {
           ))}
         </section>
       </div>
+      <Scenarios result={result} />
       <Explanation result={result} terms={applied} />
       <button className="reset" onClick={() => set(initial)}>
         <RotateCcw />

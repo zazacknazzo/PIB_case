@@ -40,9 +40,10 @@ class Bill(BaseModel):
 
 class Scenario(BaseModel):
     amount: int | None = Field(default=None, ge=0, le=99999999)
-    model_config = {"strict": True}
+    model_config = {"strict": True, "extra": "forbid"}
     months: int = Field(ge=1, le=120)
-    debt: int = Field(ge=0, le=99999999)
+    debt: int | None = Field(default=None, ge=0, le=99999999)
+    coverage: int = Field(default=15000, ge=10000, le=50000)
     rate: int = Field(ge=0, le=10000)
     stress: int = Field(ge=0, le=10000)
 
@@ -227,7 +228,8 @@ def create(path=None, env=None, transport=None, port=8791):
 
     @app.post("/api/credit")
     async def estimate(d: Scenario):
-        return credit.simulate(credit.history(), **d.model_dump())
+        with sales.db(True) as c:
+            return credit.estimate(c, d.model_dump())
 
     def conversation(peer):
         if peer != "web" and not wa.contact(peer):

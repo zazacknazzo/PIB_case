@@ -59,7 +59,7 @@ Em **Crédito**, arraste a barra ou toque no valor para digitar. Escolha o prazo
 
 O exemplo inicial usa R$ 15 mil em 24 meses. A tela mostra a parcela média arredondada. O total usa o valor sem arredondamento intermediário. **Impacto no caixa** mostra quanto sobraria ou faltaria depois das parcelas atuais e da nova parcela. Expanda **Como calculamos a estimativa** para comparar o histórico com a queda simulada.
 
-A simulação considera separadamente os seis meses fictícios completos anteriores e não usa nomes ou reservas. Calcula a média de entradas menos saídas antes das parcelas, reduz as entradas no cenário de estresse, divide por 1,5 e subtrai a dívida mensal, com piso zero. Converte a parcela adicional em valor presente com parcelas fixas. Taxa zero multiplica parcela por prazo. Não há concessão, oferta ou envio de dados a instituições.
+O [motor prospectivo de crédito](docs/CREDITO-V1.md) combina seis fechamentos sintéticos persistidos, caixa parcial, compromissos e agenda agregada. A parcela sustentável respeita o mês mais apertado do cenário adverso. O histórico precisa estar completo e sem sobreposição com o livro de movimentações. Não há oferta, concessão ou envio a instituições.
 
 ## Integrações opcionais
 

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import finance
+from . import credit_data, finance
 from .agenda import free, hm, now, parse
 from .reception import Brief, confirm, control, hour, select_slot, suggest, when
 from .reception import folded as normalize
@@ -52,6 +52,8 @@ class Sales:
                 c.executemany("INSERT INTO services VALUES(?,?,?,?,?,?,?,?)", CATALOG)
                 if seed:
                     self.seed(c)
+            if seed:
+                credit_data.seed(c)
 
     @contextmanager
     def db(self, write=False):
@@ -108,6 +110,7 @@ class Sales:
 
             return dict(
                 today=now().date().isoformat(),
+                monthlyDebt=credit_data.latest_debt(c, now().date()),
                 minute=now().hour * 60 + now().minute,
                 services=[
                     dict(r, floor=floor(r)) for r in c.execute("SELECT * FROM services")

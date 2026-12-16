@@ -697,7 +697,7 @@ function App() {
       <main className="shell">
         <div className="row heading">
           <div>
-            <small>Clínica Orla · Demonstração</small>
+            <small>Clínica Orla</small>
             <h1>
               {
                 ["Visão geral", "Agenda", "Dinheiro", "Crédito para crescer"][
@@ -891,9 +891,9 @@ function App() {
             </section>
           </>
         )}
-        {page === 3 && <Credit />}
+        {page === 3 && <Credit revision={s} key={s.monthlyDebt} />}
         <footer>
-          Dados fictícios · Horário de Brasília ·{" "}
+          {page !== 3 && "Dados fictícios · "}Horário de Brasília ·{" "}
           {online ? "Atualização ao vivo" : "Reconectando"}
         </footer>
       </main>
