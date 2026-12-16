@@ -21,6 +21,10 @@ def test_service_flow_and_finance(tmp_path):
     s.action(b,"realizar")
     f=s.snapshot()["finance"]
     assert f["revenue"]==18000 and f["gain"]==4500
+    assert f["payable"]==13500
+    e=next(e for e in s.snapshot()["expenses"] if e["booking_id"]==b)
+    s.pay_expense(e["id"])
+    assert s.snapshot()["finance"]["movement"]==4500
     s.expense("Material",1000,now().date().isoformat())
     assert s.snapshot()["finance"]["result"]==3500
     s.action(b,"realizar")
@@ -47,3 +51,40 @@ def test_seed_history(tmp_path):
     assert len(data["services"])==4
     before=data["finance"]
     assert Opria(tmp_path/"seed.db").snapshot()["finance"]==before
+
+
+def test_seeded_variable_expenses_not_double_counted(tmp_path):
+    s=Opria(tmp_path/"seed.db")
+    f=s.snapshot()["finance"]
+    assert f["movement"]==f["received"]-f["paid_expenses"]
+    assert f["result"]==f["revenue"]-f["variable"]-f["expenses"]
+
+def test_optional_ai_classification(tmp_path):
+    import httpx
+    def fake(r):
+        assert r.url.host=="api.openai.com"
+        return httpx.Response(200,json={"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":'{"service":"LASER"}'}]}]})
+    with TestClient(create(tmp_path/"ai.db",env={"PIB_OPENAI_KEY":"test"},transport=httpx.MockTransport(fake),seed=False),base_url="http://127.0.0.1:8791") as c:
+        out=c.post("/api/chat",json={"key":"1","text":"Quero remoção de pelos amanhã às 14h"}).json()
+        assert "CONFIRMO" in out["reply"] and "Depilação" in out["reply"]
+        assert c.get("/api/state").json()["bookings"]==[]
+
+def test_asaas_mock(tmp_path):
+    import httpx, json
+    state={}
+    def fake(r):
+        assert r.url.host=="api-sandbox.asaas.com"
+        if r.method=="POST":
+            p=json.loads(r.content)
+            state.update({"id":"pay_test","customer":p["customer"],"value":p["value"],"externalReference":p["externalReference"],"status":"PENDING"})
+        else:
+            state["status"]="RECEIVED"
+        return httpx.Response(200,json=state)
+    env={"PIB_ASAAS_KEY":"test","PIB_ASAAS_CUSTOMER":"cus_test"}
+    with TestClient(create(tmp_path/"asaas.db",env=env,transport=httpx.MockTransport(fake),seed=False),base_url="http://127.0.0.1:8791") as c:
+        c.post("/api/chat",json={"key":"1","text":"Massagem amanhã às 15h"})
+        b=c.post("/api/chat",json={"key":"2","text":"CONFIRMO"}).json()["booking"]
+        assert c.post(f"/api/asaas/{b}",json={}).status_code==200
+        assert c.get("/api/state").json()["finance"]["received"]==0
+        assert c.post(f"/api/asaas/{b}",json={}).status_code==200
+        assert c.get("/api/state").json()["finance"]["received"]==15000

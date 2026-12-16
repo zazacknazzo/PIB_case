@@ -1,4 +1,8 @@
-# Nexo · PIB Program
+# PIB Program — Ópria
+
+**Nova demo de serviços:** execute `sh run-opria.sh --web` ou `sh run-opria.sh` (WhatsApp). Veja [roteiro e limites da Ópria](docs/OPRIA.md). A versão histórica de negociação de eletrônicos abaixo continua disponível com `./run.sh`.
+
+## MVP histórico — Nexo
 
 MVP local para demonstrar negociação de eletrônicos por WhatsApp ou chat web, com controle de margem, estoque e pedidos. Os produtos e parâmetros são exemplos fictícios. A sessão de WhatsApp é real quando conectada.
 

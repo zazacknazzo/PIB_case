@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from .opria_domain import Opria, now, cents
+from .opria_ai import classify
 from .waha import Waha
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -27,7 +28,7 @@ def create(path=None,env=None,transport=None,port=8791,seed=True):
     peers=set()
     locks={}
     broadcast=asyncio.Lock()
-    def state(): return dict(store.snapshot(),wa=wa.status,asaas=asaas)
+    def state(): return dict(store.snapshot(),wa=wa.status,asaas=asaas,ai=bool(env.get("PIB_OPENAI_KEY")))
     async def notify():
         async with broadcast:
             data=state()
@@ -74,7 +75,12 @@ def create(path=None,env=None,transport=None,port=8791,seed=True):
         finally: peers.discard(w)
     async def handle(peer,key,body,n=None,chat=None):
         async with locks.setdefault(peer,asyncio.Lock()):
-            result=store.say(peer,key,body)
+            with store.db() as c:
+                k=hashlib.sha256((peer+"|"+key).encode()).hexdigest()
+                if c.execute("SELECT 1 FROM messages WHERE key=?",(k,)).fetchone(): return {"duplicate":True}
+                p=c.execute("SELECT paused FROM proposals WHERE peer=?",(peer,)).fetchone()
+            hint=await classify(body,env,transport) if not (p and p["paused"]) else None
+            result=store.say(peer,key,body,hint)
             await notify()
             if n and result.get("reply"):
                 status=await wa.send(n,chat,result["reply"])

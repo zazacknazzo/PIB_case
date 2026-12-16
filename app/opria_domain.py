@@ -56,10 +56,25 @@ class Opria:
             CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY,description TEXT,amount INTEGER,due TEXT,paid_at TEXT);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
             """)
+            cols={r["name"] for r in c.execute("PRAGMA table_info(expenses)")}
+            if "kind" not in cols:
+                c.execute("ALTER TABLE expenses ADD COLUMN kind TEXT NOT NULL DEFAULT 'operating'")
+            if "booking_id" not in cols:
+                c.execute("ALTER TABLE expenses ADD COLUMN booking_id INTEGER")
+            c.execute("CREATE UNIQUE INDEX IF NOT EXISTS expenses_booking_unique ON expenses(booking_id) WHERE booking_id IS NOT NULL")
             c.executemany("INSERT OR IGNORE INTO services VALUES(?,?,?,?,?,?,?,?)", SERVICES)
             if seed and not c.execute("SELECT 1 FROM meta WHERE key='seed'").fetchone():
                 self.seed(c)
                 c.execute("INSERT INTO meta VALUES('seed','1')")
+            # Idempotent migration of historical or already completed demo bookings.
+            for b in c.execute("SELECT * FROM bookings WHERE status='Realizado'").fetchall():
+                self.service_cost(c,b,b["realized_at"] or b["start"][:10],b["realized_at"] if b["ref"].startswith("H-") else None)
+
+    def service_cost(self,c,b,due,paid=None):
+        amount=b["price"]-contribution(b,b["price"])
+        if amount:
+            c.execute("INSERT OR IGNORE INTO expenses(description,amount,due,paid_at,kind,booking_id) VALUES(?,?,?,?,?,?)",
+            ("Insumos, comissões e taxas do atendimento #"+str(b["id"]),amount,due,paid,"variable",b["id"]))
 
     @contextmanager
     def db(self, write=False):
@@ -133,16 +148,16 @@ class Opria:
             c.execute("UPDATE services SET price=?,cost=?,fee=?,minimum=? WHERE id=?",(s["price"],s["cost"],s["fee"],s["minimum"],sid))
             return floor(s)
 
-    def say(self,peer,key,body):
+    def say(self,peer,key,body,hint=None):
         k=hashlib.sha256((peer+"|"+key).encode()).hexdigest()
         with self.db(True) as c:
             if c.execute("SELECT 1 FROM messages WHERE key=?",(k,)).fetchone():
                 return {"duplicate":True}
-            result=self.decide(c,peer,body)
+            result=self.decide(c,peer,body,hint)
             uid=c.execute("INSERT INTO messages(key,peer,body,reply) VALUES(?,?,?,?)",(k,peer,body,result["reply"])).lastrowid
             return dict(result,id=uid)
 
-    def decide(self,c,peer,body):
+    def decide(self,c,peer,body,hint=None):
         text=norm(body).strip().rstrip("!?.")
         p=c.execute("SELECT * FROM proposals WHERE peer=?",(peer,)).fetchone()
         def reply(s,**kw): return {"reply":s,**kw}
@@ -173,6 +188,7 @@ class Opria:
             c.execute("DELETE FROM proposals WHERE peer=?",(peer,))
             return reply(f"Agendamento confirmado! {s['name']} dia {st:%d/%m} às {st:%H:%M}, com {s['professional']}. Valor: {money(p['price'])}. Pagamento pendente.",booking=bid)
         sid=next((v for aliases,v in [(("limpeza","pele"),"PELE"),(("massagem",),"MASSAGEM"),(("facial","tratamento"),"FACIAL"),(("laser","depilacao"),"LASER")] if any(a in text for a in aliases)),None)
+        if not sid and hint in {s[0] for s in SERVICES}: sid=hint
         if not sid and p and p["service"]: sid=p["service"]
         if not sid or text in ("catalogo","servicos","oi","ola"):
             items=c.execute("SELECT * FROM services ORDER BY rowid").fetchall()
@@ -223,7 +239,9 @@ class Opria:
             if action=="realizar":
                 if b["status"]=="Realizado": return
                 if b["status"]!="Agendado": raise ValueError("Agendamento cancelado.")
-                c.execute("UPDATE bookings SET status='Realizado',realized_at=? WHERE id=?",(now().date().isoformat(),bid))
+                day=now().date().isoformat()
+                c.execute("UPDATE bookings SET status='Realizado',realized_at=? WHERE id=?",(day,bid))
+                self.service_cost(c,b,day)
             elif action=="simular_pagamento":
                 if b["paid"]: return
                 if b["status"]=="Cancelado" or b["charge"] or b["payment"]!="Pendente": raise ValueError("Verifique o pagamento antes da baixa.")
@@ -234,7 +252,7 @@ class Opria:
             else: raise ValueError("Ação inválida.")
 
     def expense(self,description,amount,due):
-        if not isinstance(description,str) or not description.strip() or len(description)>100 or type(amount) is not int or not 0<amount<=100000000: raise ValueError("Despesa inválida.")
+        if not isinstance(description,str) or not description.strip() or len(description)>100 or type(amount) is not int or not 0<amount<=100000000 or not isinstance(due,str): raise ValueError("Despesa inválida.")
         due=date.fromisoformat(due).isoformat()
         with self.db(True) as c:
             c.execute("INSERT INTO expenses(description,amount,due) VALUES(?,?,?)",(description.strip(),amount,due))
@@ -255,16 +273,16 @@ class Opria:
         completed=[b for b in bookings if b["status"]=="Realizado" and b["realized_at"] and b["realized_at"]>=month]
         receipts=sum(b["price"] for b in bookings if b["paid_at"] and b["paid_at"]>=month)
         expenses_paid=sum(e["amount"] for e in expenses if e["paid_at"] and e["paid_at"]>=month)
-        incurred=sum(e["amount"] for e in expenses if e["due"]<=today.isoformat() and e["due"]>=month)
+        incurred=sum(e["amount"] for e in expenses if e["kind"]!="variable" and e["due"]<=today.isoformat() and e["due"]>=month)
         revenue=sum(b["price"] for b in completed)
         gain=sum(b["gain"] for b in completed)
-        # Booking variable costs are accrued, not assumed paid. Cash is explicitly a receipts-minus-registered-payments movement.
+        # All outflows reflect explicit expense settlements, including service costs.
         history=[]
         for i in (-3,-2,-1):
             start=month_start(today,i).isoformat(); end=month_start(today,i+1).isoformat()
             bs=[b for b in bookings if b["paid_at"] and start<=b["paid_at"]<end and b["status"]=="Realizado"]
             rev=sum(b["price"] for b in bs); var=sum(b["price"]-b["gain"] for b in bs)
-            exp=sum(e["amount"] for e in expenses if e["due"]>=start and e["due"]<end)
+            exp=sum(e["amount"] for e in expenses if e["kind"]!="variable" and e["due"]>=start and e["due"]<end)
             history.append({"month":start[:7],"revenue":rev,"variable":var,"expenses":exp,"surplus":rev-var-exp})
         future=[b for b in bookings if b["status"]=="Agendado" and today.isoformat()<=b["start"][:10]<=(today+timedelta(days=30)).isoformat()]
         return {"services":services,"bookings":[b for b in bookings if b["start"][:10]>=month],"expenses":[e for e in expenses if e["due"]>=month or not e["paid_at"]],"messages":messages,"proposals":proposals,"today":today.isoformat(),"tomorrow":(today+timedelta(days=1)).isoformat(),"finance":{"revenue":revenue,"variable":revenue-gain,"gain":gain,"expenses":incurred,"result":gain-incurred,"received":receipts,"paid_expenses":expenses_paid,"movement":receipts-expenses_paid,"receivable":sum(b["price"] for b in bookings if b["status"]!="Cancelado" and not b["paid"]),"payable":sum(e["amount"] for e in expenses if not e["paid_at"]),"future":sum(b["price"] for b in future),"future_gain":sum(b["gain"] for b in future),"history":history,"by_service":[{"name":s["name"],"gain":sum(b["gain"] for b in completed if b["service"]==s["id"]),"count":sum(b["service"]==s["id"] for b in completed)} for s in services]}}
