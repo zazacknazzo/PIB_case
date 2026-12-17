@@ -94,7 +94,10 @@ def forecast(data, months, policy):
                 "month": period,
                 "ordinary": income - displaced,
                 "booked": booked,
-                "operating": costs - replaced + scheduled["cost"],
+                "operating": costs
+                - replaced
+                + scheduled["cost"]
+                + data.get("monthlyDelta", 0),
                 "needs": needs,
                 "bills": data["bills"] if index == 1 else 0,
             }

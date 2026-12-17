@@ -78,6 +78,7 @@ export type State = {
 };
 export type Estimate = { cash: number; payment: number; value: number };
 export type Simulation = {
+  digest: string;
   insufficient?: boolean;
   gaps: string[];
   calculated: string;

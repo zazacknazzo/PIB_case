@@ -72,6 +72,12 @@ def create(path=None, env=None, transport=None, port=8791, public_host=None):
         {} if os.getenv("PIB_WEB_ONLY") == "1" and path is None else env, transport
     )
     sales = Sales(path or "runtime/opria.sqlite3", seed=path is None or env.get("demo"))
+    if public_host:
+        from datetime import timedelta
+
+        with sales.db(True) as c:
+            p = c.execute("SELECT * FROM services WHERE sku='MASS'").fetchone()
+            sales.book(c, "demo", p, now().date() + timedelta(days=1), 600, p["price"])
     ext = External(sales, env, transport)
     peers = set()
     locks = {}
@@ -136,7 +142,10 @@ def create(path=None, env=None, transport=None, port=8791, public_host=None):
     def local(r):
         host = r.headers.get("host", "")
         if public_host:
-            return host == public_host and r.headers.get("origin", "https://" + host) == "https://" + host
+            origin = (
+                "http://" if public_host.startswith("localhost:") else "https://"
+            ) + host
+            return host == public_host and r.headers.get("origin", origin) == origin
         return (
             host in (f"127.0.0.1:{port}", f"localhost:{port}")
             and r.headers.get("origin", "http://" + host) == "http://" + host
@@ -189,6 +198,10 @@ def create(path=None, env=None, transport=None, port=8791, public_host=None):
 
     @app.put("/api/services/{sku}")
     async def edit(sku: str, d: Service):
+        if public_host:
+            original = next(s for s in sales.state()["services"] if s["sku"] == sku)
+            if any(original[k] != v for k, v in d.model_dump().items() if k != "cost"):
+                raise ValueError("Altere somente o custo.")
         result = sales.edit(None if sku == "new" else sku, d.model_dump())
         await notify()
         return result
@@ -234,7 +247,17 @@ def create(path=None, env=None, transport=None, port=8791, public_host=None):
     @app.post("/api/credit")
     async def estimate(d: Scenario):
         with sales.db(True) as c:
-            return credit.estimate(c, d.model_dump())
+            extra = 0
+            if public_host:
+                from .sales import CATALOG
+
+                original = {row[0]: row[5] for row in CATALOG}
+                # Hypothesis for future unscheduled work only, never reprice bookings.
+                extra = 40 * sum(
+                    cost - original[sku]
+                    for sku, cost in c.execute("SELECT sku,cost FROM services")
+                )
+            return credit.estimate(c, d.model_dump(), monthly_delta=extra)
 
     def conversation(peer):
         if peer != "web" and not wa.contact(peer):

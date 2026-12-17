@@ -40,9 +40,11 @@ def simulate(data, *, months, rate, debt, stress, amount=None, coverage=15000):
     )
 
 
-def estimate(c, terms):
+def estimate(c, terms, *, monthly_delta=0):
     stamp = now()
     data = extract(c, stamp.date())
+    if monthly_delta:
+        data["monthlyDelta"] = monthly_delta
     inputs = json.dumps(
         {"data": data, "terms": terms, "policy": POLICY}, sort_keys=True
     )

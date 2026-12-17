@@ -1,82 +1,153 @@
-"""Temporary HTTPS demo, one isolated SQLite database per browser."""
+"""Isolated demo. Only the demo port may be forwarded."""
 
+import asyncio
+import re
 import secrets
 import sys
 import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
 from starlette.requests import HTTPConnection
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse
+from starlette.staticfiles import StaticFiles
 
 from .main import create
+
+ROUTES = {
+    "GET": r"/api/state",
+    "POST": r"/api/(chat|expenses|credit|reset|bookings/[0-9]+/cancel)",
+    "PUT": r"/api/services/(PELE|SOBR|MASS)",
+}
+
+
+@dataclass
+class Session:
+    app: object
+    folder: TemporaryDirectory
+    last: float
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    hits: deque = field(default_factory=deque)
+
+
+def allow(queue, now, limit):
+    while queue and queue[0] <= now - 60:
+        queue.popleft()
+    if len(queue) >= limit:
+        return False
+    queue.append(now)
+    return True
 
 
 class Demo:
     def __init__(self, host):
         self.host = host
+        self.offline = host.startswith("localhost:")
+        self.origin = ("http://" if self.offline else "https://") + host
         self.sessions = {}
+        self.starts = deque()
+        self.static = StaticFiles(
+            directory="web/public-dist", html=True, check_dir=False
+        )
+
+    def new(self):
+        folder = TemporaryDirectory()
+        app = create(folder.name + "/demo.db", {"demo": True}, public_host=self.host)
+        return Session(app, folder, time.monotonic())
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
         conn = HTTPConnection(scope)
-        ws = scope["type"] == "websocket"
-        path = scope["path"]
+        path, method = scope["path"], scope["method"]
         origin = conn.headers.get("origin")
-        allowed = (
-            conn.headers.get("host") == self.host
-            and (
-                origin == "https://" + self.host
-                or (not origin and not ws and scope["method"] == "GET")
-            )
-            and path.rstrip("/") not in ("/api/qr", "/api/pair", "/parear", "/api/waha")
-        )
-        if not allowed:
-            if ws:
-                return await send({"type": "websocket.close", "code": 1008})
-            return await PlainTextResponse("Indisponível", 403)(scope, receive, send)
+        entry = method == "GET" and path == "/"
+        asset = method == "GET" and re.fullmatch(r"/assets/[\w.-]+", path)
+
+        async def error(status, detail="Indisponível"):
+            await JSONResponse({"detail": detail}, status)(scope, receive, send)
+
+        if (
+            conn.headers.get("host") != self.host
+            or not (origin == self.origin or (origin is None and method == "GET"))
+            or not (entry or asset or re.fullmatch(ROUTES.get(method, "(?!)"), path))
+        ):
+            return await error(403)
+        if method != "GET":
+            size = conn.headers.get("content-length", "")
+            if not size.isdecimal() or len(size) > 5 or int(size) > 8192:
+                return await error(413)
 
         now = time.monotonic()
-        for key, (_, folder, last, active) in list(self.sessions.items()):
-            if not active and now - last > 3600:
+        for key, old in list(self.sessions.items()):
+            if not old.lock.locked() and now - old.last > 1800:
                 del self.sessions[key]
-                folder.cleanup()
-        token = conn.cookies.get("__Host-opria")
+                old.folder.cleanup()
+        name = "opria-local" if self.offline else "__Host-opria"
+        token = conn.cookies.get(name)
         fresh = token not in self.sessions
-        if fresh:
-            if ws:
-                return await send({"type": "websocket.close", "code": 1008})
-            if path != "/" or len(self.sessions) >= 100:
-                return await PlainTextResponse(
-                    "Reabra a demonstração em instantes.", 503
-                )(scope, receive, send)
-            token = secrets.token_urlsafe(32)
-            folder = TemporaryDirectory()
-            app = create(
-                folder.name + "/demo.db", {"demo": True}, public_host=self.host
-            )
-            self.sessions[token] = [app, folder, now, 0]
 
         async def respond(message):
-            if fresh and message["type"] == "http.response.start":
-                cookie = f"__Host-opria={token}; Path=/; Secure; HttpOnly; SameSite=Lax"
-                message["headers"].append((b"set-cookie", cookie.encode()))
+            if message["type"] == "http.response.start":
+                headers = message["headers"]
+                headers.extend(
+                    [
+                        (b"cache-control", b"no-store"),
+                        (b"x-frame-options", b"DENY"),
+                        (
+                            b"content-security-policy",
+                            b"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+                        ),
+                    ]
+                )
+                if entry and fresh:
+                    cookie = f"{name}={token}; Path=/; HttpOnly; SameSite=Lax"
+                    if not self.offline:
+                        cookie += "; Secure"
+                    headers.append((b"set-cookie", cookie.encode()))
             await send(message)
 
+        if not asset and fresh:
+            if not entry:
+                return await error(401, "Sessão expirada. Recarregue a página.")
+            if len(self.sessions) >= 180 or not allow(self.starts, now, 150):
+                return await error(503, "Sala cheia. Tente novamente em instantes.")
+            token = secrets.token_urlsafe(32)
+            self.sessions[token] = self.new()
+        if entry or asset:
+            # Keep isolation tests runnable before the optional frontend build.
+            if entry and not Path("web/public-dist/index.html").is_file():
+                return await JSONResponse({"detail": "Build pendente"}, 503)(
+                    scope, receive, respond
+                )
+            return await self.static(scope, receive, respond)
+
         session = self.sessions[token]
-        session[3] += 1
-        try:
-            await session[0](scope, receive, respond)
-        finally:
-            session[2] = time.monotonic()
-            session[3] -= 1
+        if not allow(session.hits, now, 120):
+            return await error(429, "Muitas ações. Aguarde um minuto.")
+        async with session.lock:
+            if self.sessions.get(token) is not session:
+                return await error(409, "Sessão reiniciada. Recarregue a página.")
+            session.last = now
+            if path == "/api/reset":
+                replacement = self.new()
+                replacement.hits = session.hits
+                self.sessions[token] = replacement
+                session.folder.cleanup()
+                return await JSONResponse({"ok": True})(scope, receive, respond)
+            await session.app(scope, receive, respond)
 
 
 if __name__ == "__main__":
     uvicorn.run(
         Demo(sys.argv[1]),
         host="127.0.0.1",
-        port=8796,
+        port=int(sys.argv[2]) if len(sys.argv) > 2 else 8796,
         lifespan="off",
         access_log=False,
         proxy_headers=False,
+        limit_concurrency=400,
     )
