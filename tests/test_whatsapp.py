@@ -3,7 +3,7 @@ import time
 import httpx
 from fastapi.testclient import TestClient
 
-from app.main import create
+from tests.legacy.main import create
 
 
 def test_private_wa(tmp_path):

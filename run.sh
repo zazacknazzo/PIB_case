@@ -18,7 +18,7 @@ if [ ! -e web/dist/index.html ] || [ -n "$(find web/src web/index.html web/packa
     (cd web && npm run build)
 fi
 if [ "${1:-}" != "--web" ]; then
-    docker compose up -d || echo "WAHA indisponível. Use o chat web."
+    docker compose up -d --no-recreate || echo "WAHA indisponível. Use o chat web."
 else
     export PIB_WEB_ONLY=1
 fi

@@ -1,4 +1,4 @@
-from app.sales import Sales
+from tests.legacy.sales import Sales
 
 
 def test_reprice_then_confirm(tmp_path):

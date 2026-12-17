@@ -1,5 +1,6 @@
 """Isolated NOWEB transport with account verification and delivery checks."""
 
+import hashlib
 import hmac
 import re
 import time
@@ -45,6 +46,39 @@ class Waha:
             )
             r.raise_for_status()
             return r
+
+    def peer(self, number):
+        return "wa-" + hashlib.sha256((self.secret + number).encode()).hexdigest()[:10]
+
+    def contact(self, peer):
+        if self.ready:
+            matches = [n for n in self.allow if self.peer(n) == peer]
+            if len(matches) == 1:
+                return matches[0]
+
+    async def destination(self, n):
+        # The browser only selects a conversation. Resolve the number server-side.
+        if n not in self.allow or not await self.refresh():
+            return
+        try:
+            info = (
+                await self.api(
+                    "GET",
+                    "contacts/check-exists",
+                    params={"session": "default", "phone": n},
+                )
+            ).json()
+            chat = info.get("chatId")
+            actual = phone(chat)
+            if (
+                info.get("numberExists") is True
+                and actual
+                and actual not in (self.account, self.alias.get(self.account))
+                and actual in (n, self.alias.get(n))
+            ):
+                return chat
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            return
 
     async def verified(self, expected, actual):
         if not actual:
@@ -100,6 +134,8 @@ class Waha:
                     "POST",
                     "sessions/default/" + ("restart" if st == "FAILED" else "start"),
                 )
+                self.status = "Iniciando"
+                return False
             self.status = {
                 "SCAN_QR_CODE": "Aguardando QR",
                 "STARTING": "Iniciando",
@@ -151,7 +187,7 @@ class Waha:
                 return
             actual = phone(lid.get("pn"))
         for n in sorted(self.allow):
-            if await self.verified(n, actual):
+            if actual != phone(me.get("id")) and await self.verified(n, actual):
                 return n, raw, key.removeprefix("false_" + raw + "_"), body.strip()
 
     async def send(self, n, chat, reply):

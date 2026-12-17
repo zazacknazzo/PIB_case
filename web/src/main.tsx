@@ -1,927 +1,1098 @@
 import { createRoot } from "react-dom/client";
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Activity,
-  ArrowUpRight,
-  ArrowDownRight,
-  ArrowUp,
-  Boxes,
-  ChartNoAxesCombined,
-  CheckCheck,
-  ChevronDown,
-  CircleCheck,
-  CircleX,
-  Globe,
-  Headphones,
-  Keyboard,
-  LayoutGrid,
-  MessagesSquare,
-  Mouse,
-  Package,
-  Pencil,
-  Plug,
-  Radio,
-  ReceiptText,
-  ShieldCheck,
-  ShoppingBag,
-  SlidersHorizontal,
-  Speaker,
+  House,
   Wallet,
-  X,
+  CalendarDays,
+  Sprout,
+  Settings2,
+  MessagesSquare,
+  ArrowUpRight,
+  ArrowDownLeft,
+  ChevronRight,
+  ChevronLeft,
+  ArrowRight,
+  Plus,
+  Send,
+  Check,
+  Lightbulb,
+  SlidersHorizontal,
+  CalendarCheck2,
+  ReceiptText,
 } from "lucide-react";
 import "@fontsource-variable/manrope";
-import "@fontsource-variable/jetbrains-mono";
 import {
-  brl,
-  pct,
-  clock,
   call,
+  brl,
+  short,
+  day,
+  time,
+  shift,
+  cents,
+  clock,
+  type Booking,
+  type Service,
   type State,
-  type Product,
-  type Order,
-  type EventRow,
 } from "./api";
 import "./theme.css";
+import { Sheet } from "./Sheet";
+import { Credit } from "./Credit";
 
-function Logo() {
+const nav = [
+  ["Início", House],
+  ["Agenda", CalendarDays],
+  ["Dinheiro", Wallet],
+  ["Crédito", Sprout],
+] as const;
+type Modal = "chat" | "settings" | "expense" | "service" | number | null;
+type Run = (
+  path: string,
+  body?: unknown,
+  method?: string,
+  close?: boolean,
+) => Promise<boolean>;
+const paid = (b: Booking) => ["Simulado", "Recebido"].includes(b.payment);
+const channel = (b: Booking) =>
+  b.peer === "demo" ? "Exemplo" : b.peer === "web" ? "Chat web" : "WhatsApp";
+function Amount({ title, value }: { title: string; value: number }) {
   return (
-    <svg width="31" height="31" viewBox="0 0 32 32" fill="none" aria-hidden>
-      <path
-        d="M3 27V9l7-5 13 17v-14l6-4v20l-7 5L9 11v13z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-}
-const pages = ["Operação", "Catálogo", "Pedidos", "Integrações"];
-const icons = [LayoutGrid, Boxes, ReceiptText, Plug];
-const glyph: Record<string, typeof Mouse> = {
-  AURA: Headphones,
-  ORBIT: Mouse,
-  WAVE: Speaker,
-  PULSE: Keyboard,
-};
-function Item({ p }: { p: Product }) {
-  const Icon = glyph[p.sku];
-  return (
-    <div className="flex">
-      <span className="box">
-        <Icon size={21} />
-      </span>
-      <div>
-        <strong>{p.name}</strong>
-        <small>{p.stock} un. em estoque</small>
-      </div>
+    <div className="row line">
+      <span>{title}</span>
+      <strong>{brl(value)}</strong>
     </div>
   );
 }
-function Stats({ d }: { d: State }) {
-  const sum = (a: Order[], k: "total" | "gain") =>
-    a.reduce((v, x) => v + x[k], 0);
-  const total = sum(d.orders, "total"),
-    profit = sum(d.orders, "gain"),
-    paid = sum(
-      d.orders.filter((o) => ["Recebido", "Simulado"].includes(o.payment)),
-      "total",
-    );
-  const metrics = [
-    {
-      label: "Vendas confirmadas",
-      value: brl(total),
-      icon: ShoppingBag,
-      hint: d.orders.length + (d.orders.length === 1 ? " pedido" : " pedidos"),
-      color: "purple",
-    },
-    {
-      label: "Margem de contribuição",
-      value: total ? pct((profit * 100) / total) : "—",
-      icon: ChartNoAxesCombined,
-      hint: brl(profit),
-      color: "green",
-    },
-    {
-      label: "A receber",
-      value: brl(total - paid),
-      icon: Wallet,
-      hint: brl(paid) + " baixados",
-      color: "gold",
-    },
-    {
-      label: "Estoque disponível",
-      value: d.products.reduce((v, p) => v + p.stock, 0) + " un.",
-      icon: Package,
-      hint: d.products.length + " produtos",
-      color: "blue",
-    },
-  ];
+function Hero({ s }: { s: State }) {
+  const m = s.money;
   return (
-    <div className="metrics">
-      {metrics.map((m) => (
-        <section key={m.label}>
-          <div className="flex muted">
-            <m.icon className={m.color} size={17} />
-            {m.label}
-          </div>
-          <div className="value">{m.value}</div>
-          <small>{m.hint}</small>
-        </section>
-      ))}
-    </div>
-  );
-}
-function Gauge({
-  value,
-  min,
-  pass,
-}: {
-  value: number;
-  min: number;
-  pass: boolean;
-}) {
-  const max = Math.max(50, Math.ceil(Math.max(min + 5, value) / 10) * 10);
-  const coords = (n: number, r: number) => {
-    let a = ((150 + n * 240) * Math.PI) / 180;
-    return [124 + r * Math.cos(a), 116 + r * Math.sin(a)];
-  };
-  const frac = Math.max(0, Math.min(1, value / max)),
-    cut = min / max;
-  const [x, y] = coords(frac, 98);
-  return (
-    <svg
-      className="gauge"
-      viewBox="0 0 248 205"
-      role="img"
-      aria-label={"Margem " + pct(value)}
-      style={{ color: pass ? "var(--mint)" : "var(--red)" }}
-    >
-      {Array.from({ length: 81 }, (_, i) => {
-        const [a, b] = coords(i / 80, 83),
-          [c, d] = coords(i / 80, 99);
-        return (
-          <line
+    <section className="hero">
+      <svg className="petals" viewBox="0 0 400 320" aria-hidden="true">
+        {Array.from({ length: 19 }, (_, i) => (
+          <ellipse
             key={i}
-            x1={a}
-            y1={b}
-            x2={c}
-            y2={d}
-            strokeWidth="3"
-            strokeLinecap="round"
-            stroke={i / 80 <= frac ? "currentColor" : "#30333f"}
-            opacity={i / 80 <= frac ? 0.45 + (0.55 * i) / (frac * 80 || 1) : 1}
+            cx="308"
+            cy="155"
+            rx="84"
+            ry="184"
+            transform={"rotate(" + (i * 5 - 36) + " 304 300)"}
           />
-        );
-      })}
-      {(() => {
-        const [a, b] = coords(cut, 76),
-          [c, d] = coords(cut, 109);
-        return (
-          <line x1={a} y1={b} x2={c} y2={d} stroke="#fff" strokeWidth="2" />
-        );
-      })()}
-      <circle
-        cx={x}
-        cy={y}
-        r="6"
-        fill="currentColor"
-        stroke="#101219"
-        strokeWidth="2"
-      />
-      <g textAnchor="middle">
-        <text x="124" y="95" fill="#aaacbd" fontSize="11">
-          Margem atual
-        </text>
-        <text
-          x="124"
-          y="131"
-          fontWeight="750"
-          fontSize={value < -99 ? 21 : 32}
-          letterSpacing="-1.6"
-          fill="currentColor"
-        >
-          {pct(value)}
-        </text>
-        <text x="124" y="160" fill="#b9bbcc" fontSize="11.5">
-          Mínimo {pct(min)}
-        </text>
-        <text x="35" y="185" fill="#999baa" fontSize="10">
-          0%
-        </text>
-        <text x="211" y="185" fill="#999baa" fontSize="10">
-          {max}%
-        </text>
-      </g>
-    </svg>
+        ))}
+      </svg>
+      <div>Movimentação registrada</div>
+      <strong className="big">{brl(m.net)}</strong>
+      <div className="flow">
+        {[
+          [ArrowDownLeft, "Entrou", m.income],
+          [ArrowUpRight, "Saiu", m.out],
+        ].map(([I, label, v]: any) => (
+          <div key={label}>
+            <span>
+              <I size={19} />
+              {label}
+            </span>
+            <b>{brl(v)}</b>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
-type Edit = (p: Product) => void;
-function Decision({
-  p,
-  last,
-  edit,
-  choose,
-  d,
+function List({
+  items,
+  open,
+  today,
 }: {
-  p: Product;
-  last?: EventRow;
-  edit: Edit;
-  choose: (s: string) => void;
-  d: State;
+  items: Booking[];
+  open: (id: number) => void;
+  today: string;
 }) {
-  const offer = last?.metrics.price ?? p.price,
-    gain = offer - p.cost - (offer * p.fee) / 10000,
-    mc = (100 * gain) / offer,
-    diff = offer - p.floor;
-  const pass = diff >= 0 && p.stock > 0 && p.price >= p.floor;
-  const changed =
-    last && (last.metrics.cost !== p.cost || last.metrics.floor !== p.floor);
-  const label = !p.stock
-    ? "Sem estoque"
-    : p.price < p.floor
-      ? "Venda bloqueada"
-      : pass
-        ? "Dentro da margem"
-        : "Abaixo da margem";
-  return (
-    <article className="decision">
-      <header>
-        <h2>
-          <SlidersHorizontal />
-          Decisão comercial
-        </h2>
-        <span className={"tag " + (pass ? "green" : "red")}>
-          {pass ? <CircleCheck /> : <CircleX />}
-          {label}
-        </span>
-      </header>
-      <div className="prod row">
-        <Item p={p} />
-        <div className="picker">
-          Trocar produto <ChevronDown size={14} />
-          <select
-            aria-label="Selecionar produto"
-            value={p.sku}
-            onChange={(e) => choose(e.target.value)}
+  return items.length ? (
+    <>
+      {items.map((b) => (
+        <button key={b.id} className="visit" onClick={() => open(b.id)}>
+          <time>
+            {time(b.start)}
+            <small>{b.day === today ? "Hoje" : short(b.day)}</small>
+          </time>
+          <div
+            className={
+              "bar " +
+              (b.status === "Realizado"
+                ? "done"
+                : b.status === "Cancelado"
+                  ? "cancelled"
+                  : "")
+            }
           >
-            {d.products.map((v) => (
-              <option key={v.sku} value={v.sku}>
-                {v.name}
-              </option>
+            <b>{b.name}</b>
+            <small>
+              {b.staff} · {b.duration} min · A{b.id}
+            </small>
+          </div>
+          <div className="right">
+            <b>{brl(b.price)}</b>
+            <small>{b.status}</small>
+          </div>
+          <ChevronRight />
+        </button>
+      ))}
+    </>
+  ) : (
+    <p>Sem atendimentos neste período.</p>
+  );
+}
+function Entries({ s, n }: { s: State; n?: number }) {
+  return (
+    <>
+      {s.ledger.slice(0, n).map((e) => (
+        <div className="entry" key={e.id}>
+          <span className="badge">
+            {["Saída", "Despesa", "Custo", "Estorno"].includes(e.kind) ? (
+              <ArrowUpRight />
+            ) : e.kind === "A receber" ? (
+              <CalendarCheck2 />
+            ) : (
+              <ArrowDownLeft />
+            )}
+          </span>
+          <div>
+            <b>{e.title}</b>
+            <small>
+              {e.kind} · {e.source} · {short(e.at)} às {e.at.slice(11, 16)}
+            </small>
+          </div>
+          <strong>{brl(e.amount)}</strong>
+        </div>
+      ))}
+    </>
+  );
+}
+function Composer({
+  path,
+  busy,
+  run,
+  customer,
+  real,
+}: {
+  path: string;
+  busy: boolean;
+  run: Run;
+  customer: boolean;
+  real: boolean;
+}) {
+  const [text, set] = useState("");
+  const key = useRef(crypto.randomUUID());
+  function edit(value: string) {
+    key.current = crypto.randomUUID();
+    set(value);
+  }
+  return (
+    <>
+      {customer && (
+        <div className="buttons">
+          {[
+            "Oi",
+            "Limpeza de pele amanhã às 14h por R$ 150",
+            "Por R$ 180",
+            "CONFIRMO",
+          ].map((t) => (
+            <button
+              type="button"
+              disabled={busy}
+              className="soft"
+              key={t}
+              onClick={() => edit(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="compose"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (
+            !busy &&
+            text.trim() &&
+            (await run(path, { key: key.current, text }, "POST", false))
+          )
+            edit("");
+        }}
+      >
+        <input
+          aria-label={customer ? "Mensagem" : "Resposta da equipe"}
+          maxLength={700}
+          required
+          readOnly={busy}
+          value={text}
+          onChange={(e) => edit(e.target.value)}
+          placeholder={
+            customer
+              ? "Sua mensagem"
+              : real
+                ? "Responder pelo WhatsApp"
+                : "Responder no chat web"
+          }
+        />
+        <button
+          aria-label={
+            customer
+              ? "Enviar"
+              : real
+                ? "Enviar pelo WhatsApp"
+                : "Enviar resposta"
+          }
+          className="primary"
+          disabled={busy || !text.trim()}
+        >
+          <Send />
+        </button>
+      </form>
+    </>
+  );
+}
+
+function Chat({ s, run, busy }: { s: State; run: Run; busy: boolean }) {
+  const [view, select] = useState(() => {
+    const waiting = s.threads.find((t) => t.waiting);
+    return waiting?.peer === "web"
+      ? "team"
+      : waiting?.peer || s.turns.at(-1)?.peer || "web";
+  });
+  const customer = view === "web",
+    peer = view === "team" ? "web" : view,
+    real = peer !== "web";
+  const thread = s.threads.find((t) => t.peer === peer);
+  const manual = !!thread?.manual,
+    paused = !!thread?.paused;
+  const log = useRef<HTMLDivElement>(null);
+  const turns = s.turns.filter((t) => t.peer === peer);
+  const lastId = turns.at(-1)?.id;
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [lastId, view, busy, manual]);
+  const web = s.threads.find((t) => t.peer === "web");
+  const peers = s.threads.filter((t) => t.peer !== "web");
+  const path = "conversations/" + peer;
+  const offline = real && s.wa !== "Conectado";
+  const offer = s.offers.some((o) => o.peer === peer);
+  return (
+    <>
+      <select
+        aria-label="Conversa"
+        value={view}
+        disabled={busy}
+        onChange={(e) => select(e.target.value)}
+      >
+        <option value="web">Chat web · cliente</option>
+        {web && (
+          <option value="team">
+            Chat web · equipe{web.waiting ? " · aguardando" : ""}
+          </option>
+        )}
+        {peers.map((t, i) => (
+          <option key={t.peer} value={t.peer}>
+            WhatsApp · contato {i + 1}
+            {t.waiting ? " · aguardando" : t.manual ? " · equipe" : ""}
+          </option>
+        ))}
+      </select>
+      {!customer && (
+        <div className="row handoff">
+          <small>
+            {manual ? "Equipe no atendimento" : "Lia no atendimento"}
+          </small>
+          <button
+            className={manual ? "soft" : "primary"}
+            disabled={busy || (!manual && paused)}
+            onClick={() =>
+              run(path + "/handoff", { manual: !manual }, "PUT", false)
+            }
+          >
+            {manual ? "Devolver à Lia" : "Assumir conversa"}
+          </button>
+        </div>
+      )}
+      <div
+        className={"log" + (customer ? "" : " operator")}
+        ref={log}
+        aria-live="polite"
+      >
+        {!turns.length && (
+          <p>
+            Teste o atendimento com dados fictícios. Escolha um exemplo abaixo
+            ou escreva sua mensagem.
+          </p>
+        )}
+        {turns.map((t) => (
+          <div key={t.id} className="turn">
+            {t.body && <p>{t.body}</p>}
+            {t.reply && <div>{t.reply}</div>}
+            <small
+              className={
+                ["Bloqueado", "Incerto"].includes(t.delivery) ? "danger" : ""
+              }
+            >
+              {clock(t.at)} · {t.engine} ·{" "}
+              {t.delivery === "Incerto"
+                ? "Envio incerto. Confira o WhatsApp antes de reenviar."
+                : t.delivery === "Bloqueado"
+                  ? "Envio bloqueado"
+                  : t.delivery}
+            </small>
+          </div>
+        ))}
+        {busy && <p>{customer ? "Consultando…" : "Aguarde…"}</p>}
+      </div>
+      {customer ? (
+        <>
+          {manual && <small>A equipe está atendendo pelo chat web.</small>}
+          <Composer
+            key="client"
+            path="chat"
+            customer
+            real={false}
+            busy={busy}
+            run={run}
+          />
+        </>
+      ) : (
+        <>
+          <small>
+            {paused
+              ? "O cliente pausou a conversa. Aguarde a mensagem VOLTAR."
+              : offline
+                ? "WhatsApp desconectado. Aguarde a reconexão."
+                : manual
+                  ? (real ? "Envio real pelo WhatsApp. " : "Teste local. ") +
+                    "A Lia está pausada só nesta conversa."
+                  : offer
+                    ? "Ao assumir, você encerra a proposta em aberto."
+                    : "Assuma para responder pessoalmente. A Lia ficará em pausa."}
+          </small>
+          {manual && !paused && (
+            <Composer
+              key={view}
+              path={path + "/reply"}
+              customer={false}
+              real={real}
+              busy={busy || offline}
+              run={run}
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+function ServiceForm({
+  p,
+  run,
+  busy,
+}: {
+  p?: Service;
+  run: Run;
+  busy: boolean;
+}) {
+  const [data, update] = useState({
+    name: p?.name || "",
+    staff: p?.staff || "",
+    duration: String(p?.duration || 60),
+    price: String((p?.price || 0) / 100),
+    cost: String((p?.cost || 0) / 100),
+    minimum: String((p?.minimum ?? 2500) / 100),
+    fee: String((p?.fee ?? 2500) / 100),
+  });
+  const denom = 10000 - cents(data.fee) - cents(data.minimum),
+    limit = Math.ceil((cents(data.cost) * 10000) / denom);
+  const fields = {
+    name: "Serviço",
+    staff: "Profissional",
+    duration: "Duração (min)",
+    price: "Tabela (R$)",
+    cost: "Insumos (R$)",
+    fee: "Taxas e comissão (%)",
+    minimum: "Margem mínima (%)",
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(
+          "services/" + (p?.sku || "new"),
+          {
+            ...data,
+            duration: Number(data.duration),
+            price: cents(data.price),
+            cost: cents(data.cost),
+            fee: cents(data.fee),
+            minimum: cents(data.minimum),
+          },
+          "PUT",
+        );
+      }}
+    >
+      <div className="fields">
+        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+          <label key={k}>
+            {fields[k]}
+            <input
+              type={k === "name" || k === "staff" ? "text" : "number"}
+              required
+              min={k === "duration" ? 15 : 0}
+              step={k === "duration" ? 1 : 0.01}
+              value={data[k]}
+              onChange={(e) => update({ ...data, [k]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      <p className="note">
+        {denom > 0
+          ? "Preço mínimo de " +
+            brl(limit) +
+            (limit > cents(data.price) ? " · indisponível na tabela atual" : "")
+          : "Taxas e margem devem somar menos de 100%."}
+      </p>
+      <button className="primary" disabled={busy || denom <= 0}>
+        Salvar serviço
+      </button>
+    </form>
+  );
+}
+function Agenda({
+  s,
+  open,
+  settings,
+}: {
+  s: State;
+  open: (id: number) => void;
+  settings: () => void;
+}) {
+  const [date, pick] = useState(s.today),
+    [staff, filter] = useState(""),
+    [sku, service] = useState(s.services[0].sku),
+    [week, setWeek] = useState(false);
+  const [slots, setSlots] = useState<string[] | null>(null);
+  const days = Array.from({ length: 7 }, (_, i) => shift(date, i));
+  const visits = s.bookings
+    .filter(
+      (b) =>
+        (week ? days.includes(b.day) : date === b.day) &&
+        (!staff || staff === b.staff),
+    )
+    .reverse();
+  useEffect(() => {
+    let live = true;
+    setSlots(null);
+    fetch("/api/slots?sku=" + sku + "&day=" + date)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((x) => {
+        if (live) setSlots(x);
+      })
+      .catch(() => {
+        if (live) setSlots(["Não foi possível consultar."]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [date, sku, s]);
+  return (
+    <>
+      <div className="row wrap">
+        <div className="buttons">
+          <button
+            aria-label="Anterior"
+            onClick={() => pick(shift(date, week ? -7 : -1))}
+          >
+            <ChevronLeft />
+          </button>
+          <input
+            aria-label="Data"
+            type="date"
+            value={date}
+            onChange={(e) => {
+              if (e.target.value) pick(e.target.value);
+            }}
+          />
+          <button
+            aria-label="Próximo"
+            onClick={() => pick(shift(date, week ? 7 : 1))}
+          >
+            <ChevronRight />
+          </button>
+          <button onClick={() => pick(s.today)}>Hoje</button>
+        </div>
+        <div className="buttons">
+          <button
+            className={!week ? "soft" : ""}
+            onClick={() => setWeek(false)}
+          >
+            Dia
+          </button>
+          <button className={week ? "soft" : ""} onClick={() => setWeek(true)}>
+            7 dias
+          </button>
+          <select
+            aria-label="Profissional"
+            value={staff}
+            onChange={(e) => filter(e.target.value)}
+          >
+            <option value="">Toda a equipe</option>
+            {Array.from(
+              new Set([...s.services, ...s.bookings].map((p) => p.staff)),
+            ).map((p) => (
+              <option key={p}>{p}</option>
             ))}
           </select>
         </div>
       </div>
-      <div className="analysis">
-        <Gauge value={mc} min={p.minimum / 100} pass={pass} />
-        <div className="calc">
-          <div className="row">
-            <span>{last ? "Última oferta" : "Preço de tabela"}</span>
-            <b>{brl(offer)}</b>
-          </div>
-          <div className="row">
-            <span>Custo unitário</span>
-            <button className="money" onClick={() => edit(p)}>
-              {brl(p.cost)} <Pencil size={13} />
-            </button>
-          </div>
-          <div className="row">
-            <span>Taxas ({p.fee / 100}%)</span>
-            <b>{brl((offer * p.fee) / 10000)}</b>
-          </div>
-          <div className="row floor">
-            <span>Preço mínimo</span>
-            <b>{brl(p.floor)}</b>
-          </div>
-        </div>
-      </div>
-      <div className={"reason " + (pass ? "green" : "red")}>
-        <ShieldCheck size={21} />
-        <div>
-          <strong>
-            {changed
-              ? "Limite recalculado"
-              : !p.stock
-                ? "Produto esgotado"
-                : pass
-                  ? "Margem protegida"
-                  : "Negociação bloqueada"}
-          </strong>
-          <p>
-            {!p.stock
-              ? "Reponha o estoque para liberar a venda."
-              : p.price < p.floor
-                ? "O piso supera o preço de tabela. Revise o catálogo."
-                : (diff === 0
-                    ? "Valor no limite autorizado."
-                    : brl(Math.abs(diff)) +
-                      (pass ? " acima" : " abaixo") +
-                      " do piso por unidade.") +
-                  " Contribuição de " +
-                  brl(gain) +
-                  " por unidade."}
-          </p>
-        </div>
-      </div>
-      <button className="outline wide" onClick={() => edit(p)}>
-        <Pencil size={15} />
-        Alterar custo e limites
-      </button>
-    </article>
-  );
-}
-type Run = (f: () => Promise<unknown>) => void;
-function Chat({
-  d,
-  peer,
-  setPeer,
-  run,
-  busy,
-}: {
-  d: State;
-  peer: string;
-  setPeer: (s: string) => void;
-  run: Run;
-  busy: boolean;
-}) {
-  const [text, set] = useState("");
-  const turns = d.turns.filter((x) => x.peer === peer);
-  const wa = peer !== "web";
-  const talk = d.talks.find((t) => t.peer === peer);
-  const stream = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (stream.current) stream.current.scrollTop = stream.current.scrollHeight;
-  }, [peer, turns.length, busy]);
-  function send(s: string) {
-    if (!s.trim() || busy || wa) return;
-    run(async () => {
-      await call("chat", { key: crypto.randomUUID(), text: s });
-      set("");
-    });
-  }
-  const last = d.turns.filter((x) => x.peer !== "web").at(-1);
-  const current = d.products.find((p) => p.sku === talk?.sku);
-  const suggestions = talk?.paused
-    ? ["VOLTAR"]
-    : talk?.offer && talk.expires > Date.now() / 1000
-      ? ["CONFIRMO", "Tem desconto?", "Cancelar"]
-      : [
-          "Fone por 450?",
-          current
-            ? "Por " + brl(current.floor) + "?"
-            : "Qual o melhor preço do fone?",
-          "Catálogo",
-        ];
-  return (
-    <article className="chat">
-      <header>
-        <h2>
-          <MessagesSquare />
-          Atendimento
-        </h2>
-        <div className="tabs">
-          <button
-            className={wa ? "active" : ""}
-            onClick={() => setPeer(last?.peer || "wa")}
+      <div className="grid">
+        <section>
+          <h2>Atendimentos · {visits.length}</h2>
+          <List items={visits} open={open} today={s.today} />
+        </section>
+        <section>
+          <h2>Horários livres · {short(date)}</h2>
+          <select
+            aria-label="Ver disponibilidade"
+            value={sku}
+            onChange={(e) => service(e.target.value)}
           >
-            <MessagesSquare size={15} />
-            WhatsApp
-          </button>
-          <button
-            className={!wa ? "active" : ""}
-            onClick={() => setPeer("web")}
-          >
-            <Globe size={14} />
-            Chat web
-          </button>
-        </div>
-      </header>
-      <div ref={stream} className="stream" aria-live="polite">
-        {!turns.length && (
-          <div className="empty">
-            <Logo />
-            <h3>{wa ? "Aguardando mensagem" : "Inicie uma negociação"}</h3>
-            <p>
-              {wa
-                ? "A conversa do participante autorizado aparecerá aqui."
-                : "Faça uma oferta pelo Fone Aura ou consulte o catálogo."}
-            </p>
+            {s.services.map((p) => (
+              <option key={p.sku} value={p.sku}>
+                {p.name} · {p.staff}
+              </option>
+            ))}
+          </select>
+          <div className="buttons slots">
+            {slots
+              ? slots.length
+                ? slots.map((h) => <span key={h}>{h}</span>)
+                : "Sem horários disponíveis."
+              : "Consultando…"}
           </div>
-        )}
-        {turns.map((t) => (
-          <div key={t.id} className="turn">
-            <div className="client">
-              <small>
-                Cliente <time>{clock(t.at)}</time>
-              </small>
-              <div className="bubble">{t.body}</div>
-            </div>
-            <div className="agent">
-              <span className="avatar">
-                <Logo />
-              </span>
-              <div>
-                <small>
-                  Nexo <i>{t.engine}</i>
-                  <time>{clock(t.at)}</time>
-                </small>
-                <div className="bubble">{t.reply}</div>
-                {wa && (
-                  <small className="receipt">
-                    <CheckCheck size={13} />
-                    {t.delivery}
-                  </small>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
-        {busy && !wa && <small>Processando…</small>}
+          <button className="soft" onClick={settings}>
+            <SlidersHorizontal /> Serviços e custos
+          </button>
+        </section>
       </div>
-      {wa ? (
-        <div className="passive">
-          <Radio size={16} />
-          {d.wa === "Conectado" ? "WhatsApp conectado · Somente leitura" : d.wa}
-          <button onClick={() => setPeer("web")}>
-            Testar no chat <ArrowUpRight size={15} />
-          </button>
-        </div>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            send(text);
-          }}
-        >
-          <div className="quick">
-            {suggestions.map((s) => (
-              <button
-                key={s}
-                disabled={busy}
-                type="button"
-                onClick={() => send(s)}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          <div className="compose">
-            <input
-              aria-label="Mensagem"
-              maxLength={700}
-              value={text}
-              onChange={(e) => set(e.target.value)}
-              placeholder="Escreva como cliente…"
-            />
-            <button aria-label="Enviar" disabled={busy || !text.trim()}>
-              <ArrowUp size={19} />
-            </button>
-          </div>
-        </form>
-      )}
-    </article>
-  );
-}
-function History({ d }: { d: State }) {
-  const [show, set] = useState(false);
-  return (
-    <article className="history">
-      <header>
-        <h2>
-          <Activity />
-          Atividade recente
-        </h2>
-        {d.events.length > 4 && (
-          <button className="link" onClick={() => set(!show)}>
-            {show ? "Recolher" : "Ver histórico"}
-            <ChevronDown size={14} />
-          </button>
-        )}
-      </header>
-      {!d.events.length && (
-        <p>As decisões e alterações de estoque serão registradas aqui.</p>
-      )}
-      {d.events.slice(0, show ? 100 : 4).map((e) => {
-        const Icon =
-          e.kind === "no"
-            ? ArrowDownRight
-            : e.kind === "yes"
-              ? ArrowUpRight
-              : e.kind === "edit"
-                ? SlidersHorizontal
-                : e.kind === "order"
-                  ? ShoppingBag
-                  : CheckCheck;
-        return (
-          <div className="event" key={e.id}>
-            <time>{clock(e.at)}</time>
-            <span
-              className={
-                "flex " +
-                (e.kind === "no"
-                  ? "red"
-                  : e.kind === "yes" || e.kind === "order"
-                    ? "green"
-                    : "purple")
-              }
-            >
-              <Icon size={16} />
-              {e.title}
-            </span>
-            <span>{e.detail}</span>
-            <small>
-              {e.peer
-                ? e.peer === "web"
-                  ? "Chat web"
-                  : "WhatsApp"
-                : "Sistema"}
-            </small>
-          </div>
-        );
-      })}
-    </article>
-  );
-}
-function Editor({
-  p,
-  close,
-  run,
-}: {
-  p: Product;
-  close: () => void;
-  run: Run;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  const fields = [
-    ["cost", "Custo unitário (R$)"],
-    ["price", "Preço de tabela (R$)"],
-    ["stock", "Estoque (un.)"],
-    ["minimum", "Margem mínima (%)"],
-    ["fee", "Taxas variáveis (%)"],
-  ] as const;
-  const [v, set] = useState<Record<string, number>>(
-    Object.fromEntries(fields.map(([k]) => [k, p[k]])),
-  );
-  const floor = Math.ceil((v.cost * 10000) / (10000 - v.minimum - v.fee));
-  const [err, error] = useState("");
-  return (
-    <dialog ref={ref} onCancel={close}>
-      <header>
-        <h2>Editar {p.name}</h2>
-        <button onClick={close} aria-label="Fechar">
-          <X size={20} />
-        </button>
-      </header>
-      <form
-        className="edit"
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(async () => {
-            try {
-              await call(
-                "products/" + p.sku,
-                Object.fromEntries(
-                  Object.entries(v).filter(
-                    ([k, val]) => p[k as keyof Product] !== val,
-                  ),
-                ),
-                "PATCH",
-              );
-              close();
-            } catch (ex) {
-              error(String(ex));
-            }
-          });
-        }}
-      >
-        {fields.map(([k, title]) => {
-          const unit = k === "stock" ? 1 : 100;
-          return (
-            <label key={k}>
-              {title}
-              <input
-                type="number"
-                required
-                min={["price", "cost"].includes(k) ? 0.01 : 0}
-                max={9999999 / unit}
-                step={1 / unit}
-                defaultValue={p[k] / unit}
-                onChange={(e) =>
-                  set({ ...v, [k]: Math.round(Number(e.target.value) * unit) })
-                }
-              />
-            </label>
-          );
-        })}
-        <div className="preview">
-          Novo preço mínimo{" "}
-          <b>{floor > 0 && isFinite(floor) ? brl(floor) : "Inválido"}</b>
-        </div>
-        <p>
-          O novo limite vale imediatamente, inclusive para propostas abertas.
-        </p>
-        {err && <p className="red">{err}</p>}
-        <button className="primary wide">Salvar alterações</button>
-      </form>
-    </dialog>
-  );
-}
-function Catalog({ d, edit }: { d: State; edit: Edit }) {
-  return (
-    <article className="table">
-      <table>
-        <thead>
-          <tr>
-            {[
-              "Produto",
-              "Custo",
-              "Tabela",
-              "Margem mín.",
-              "Taxas",
-              "Piso",
-              "",
-            ].map((k) => (
-              <th key={k}>{k}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {d.products.map((p) => (
-            <tr key={p.sku}>
-              <td>
-                <Item p={p} />
-              </td>
-              <td>{brl(p.cost)}</td>
-              <td>{brl(p.price)}</td>
-              <td>{pct(p.minimum / 100)}</td>
-              <td>{pct(p.fee / 100)}</td>
-              <td className="purple">{brl(p.floor)}</td>
-              <td>
-                <button className="outline" onClick={() => edit(p)}>
-                  <Pencil size={14} />
-                  Editar
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </article>
-  );
-}
-function Orders({ d, run }: { d: State; run: Run }) {
-  return (
-    <article className="table">
-      {d.orders.length === 0 ? (
-        <div className="empty">
-          <ShoppingBag />
-          <h3>Nenhum pedido confirmado</h3>
-          <p>Envie CONFIRMO após receber uma proposta válida.</p>
-        </div>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              {[
-                "Pedido",
-                "Itens",
-                "Total",
-                "Contribuição",
-                "ERP",
-                "Recebimento",
-                "Ações",
-              ].map((t) => (
-                <th key={t}>{t}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {d.orders.map((o) => (
-              <tr key={o.id}>
-                <td>
-                  #{String(o.id).padStart(4, "0")}
-                  <small>
-                    {o.peer === "web" ? "Chat web" : "WhatsApp"} · {clock(o.at)}
-                  </small>
-                </td>
-                <td>
-                  {o.qty} × {d.products.find((p) => p.sku === o.sku)?.name}
-                </td>
-                <td>{brl(o.total)}</td>
-                <td className="green">{brl(o.gain)}</td>
-                <td>{o.erp}</td>
-                <td>
-                  {o.payment}
-                  <small>{o.charge || ""}</small>
-                </td>
-                <td>
-                  {!["Simulado", "Recebido"].includes(o.payment) && (
-                    <button
-                      className="outline"
-                      onClick={() => run(() => call("orders/" + o.id + "/pay"))}
-                    >
-                      {o.charge
-                        ? "Conciliar"
-                        : d.pay === "Simulação"
-                          ? "Simular baixa"
-                          : "Gerar Pix"}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </article>
-  );
-}
-function Connections({ d, run }: { d: State; run: Run }) {
-  return (
-    <div className="integrations">
-      {[
-        [
-          "WhatsApp",
-          d.wa,
-          "WAHA · Apenas participantes autorizados. O pareamento abre em uma janela privada.",
-          <a href="/parear" target="_blank" rel="noreferrer">
-            Parear aparelho ↗
-          </a>,
-        ],
-        [
-          "Inteligência",
-          d.ai,
-          "O modelo interpreta a intenção. O motor financeiro decide o preço e verifica a confirmação. Cada resposta mostra o mecanismo utilizado.",
-        ],
-        [
-          "ERP Omie",
-          d.erp,
-          "Importação de preços de tabela por SKU e exportação de pedidos confirmados. Exige empresa de teste configurada.",
-          d.erp !== "Local" && (
-            <button className="outline" onClick={() => run(() => call("omie"))}>
-              Atualizar preços
-            </button>
-          ),
-        ],
-        [
-          "Asaas",
-          d.pay,
-          "Cobranças Pix e conciliação no sandbox. Na simulação, a baixa é registrada apenas neste computador.",
-        ],
-      ].map(([title, status, detail, ctrl]) => (
-        <article key={String(title)}>
-          <header>
-            <h2>{title}</h2>
-            <span className="tag purple">{status}</span>
-          </header>
-          <p>{detail}</p>
-          {ctrl}
-        </article>
-      ))}
-    </div>
+    </>
   );
 }
 function App() {
-  const [d, data] = useState<State>(),
-    [online, live] = useState(false),
+  const [s, set] = useState<State>(),
+    [online, connect] = useState(false),
     [page, go] = useState(0),
-    [peer, setPeer] = useState(""),
-    [sku, choose] = useState("AURA"),
-    [product, edit] = useState<Product>(),
-    [busy, wait] = useState(false),
-    [err, error] = useState("");
-  const latest = d?.turns.at(-1);
+    [modal, open] = useState<Modal>(null),
+    [editing, edit] = useState<Service>();
+  const [busy, wait] = useState(false),
+    [error, fail] = useState("");
+  const [billKey, key] = useState(crypto.randomUUID());
   useEffect(() => {
-    let socket: WebSocket,
-      t: number,
-      done = false;
-    function open() {
-      socket = new WebSocket("ws://" + location.host + "/ws");
-      socket.onmessage = (m) => {
-        data(JSON.parse(m.data));
-        live(true);
+    let closed = false,
+      ws: WebSocket,
+      timer: number;
+    function listen() {
+      ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+      ws.onmessage = (e) => {
+        set(JSON.parse(e.data));
+        connect(true);
       };
-      socket.onclose = () => {
-        live(false);
-        if (!done) t = window.setTimeout(open, 1400);
+      ws.onclose = () => {
+        connect(false);
+        if (!closed) timer = window.setTimeout(listen, 900);
       };
     }
-    open();
+    listen();
     return () => {
-      done = true;
-      clearTimeout(t);
-      socket.close();
+      closed = true;
+      ws.close();
+      clearTimeout(timer);
     };
   }, []);
   useEffect(() => {
-    if (latest) {
-      setPeer(latest.peer);
-      if (latest.sku) choose(latest.sku);
-    }
-  }, [latest?.id]);
-  const active = peer || latest?.peer || "web";
-  const run: Run = async (f) => {
-    if (busy) return;
+    fail("");
+  }, [modal, page]);
+  function close() {
+    open(null);
+  }
+  const run: Run = async (path, body = {}, method = "POST", hide = true) => {
+    if (busy || !online) return false;
     wait(true);
-    error("");
+    fail("");
     try {
-      await f();
+      await call(path, body, method);
+      if (hide) close();
+      return true;
     } catch (e) {
-      error(e instanceof Error ? e.message : "Falha de conexão");
+      fail(e instanceof Error ? e.message : "Falha ao salvar.");
+      return false;
     } finally {
       wait(false);
     }
   };
-  if (!d) return <div className="empty">Conectando à central…</div>;
-  const p = d.products.find((x) => x.sku === sku)!;
-  const last = d.events.find(
-    (e) => e.peer === active && e.sku === sku && e.metrics.price,
-  );
+  if (!s) return <main role="status">Conectando à Ópria…</main>;
+  const m = s.money,
+    today = s.bookings.filter(
+      (b) => b.day === s.today && b.status !== "Cancelado",
+    );
+  const upcoming = s.bookings
+    .filter(
+      (b) =>
+        b.status === "Agendado" &&
+        (b.day > s.today || (b.day === s.today && b.start >= s.minute)),
+    )
+    .reverse();
+  const pending = s.bookings.filter(
+      (b) => b.status !== "Cancelado" && !paid(b),
+    ),
+    bills = s.expenses.filter((e) => !e.paid);
+  const current = s.bookings.find((b) => b.id === modal);
+  const waiting = s.threads.filter((t) => t.waiting).length;
+  const month = day(s.today).toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric",
+  });
+  const warning =
+    !online || error ? (
+      <p className="error" role="alert">
+        {online ? error : "Reconectando… aguarde para salvar."}
+      </p>
+    ) : null;
+  const op = (name: string) => run("bookings/" + modal + "/" + name);
   return (
     <>
-      <nav>
-        <div className="shell row">
-          <div className="brand flex">
-            <Logo />
-            Nexo
-          </div>
-          <div className="navlinks">
-            {pages.map((s, i) => {
-              const Icon = icons[i];
-              return (
-                <button
-                  className={i === page ? "selected" : ""}
-                  key={s}
-                  onClick={() => go(i)}
-                >
-                  <Icon size={17} />
-                  {s}
-                </button>
-              );
-            })}
-          </div>
-          <div className="workspace flex">
-            <span>PIB</span>PIB Program
+      <header>
+        <div className="shell">
+          <button className="brand" onClick={() => go(0)}>
+            ópria.
+          </button>
+          <nav>
+            {nav.map(([name, Icon], i) => (
+              <button
+                key={name}
+                aria-current={page === i ? "page" : undefined}
+                onClick={() => {
+                  go(i);
+                  scrollTo(0, 0);
+                }}
+              >
+                <Icon />
+                {name}
+              </button>
+            ))}
+          </nav>
+          <div className="buttons">
+            <span className={"status " + (s.wa === "Conectado" ? "ok" : "")}>
+              WhatsApp · {s.wa}
+            </span>
+            <button aria-label="Configurações" onClick={() => open("settings")}>
+              <Settings2 />
+            </button>
           </div>
         </div>
-      </nav>
+      </header>
       <main className="shell">
-        <div className="row title">
-          <div className="flex">
+        <div className="row heading">
+          <div>
+            <small>Clínica Orla</small>
             <h1>
               {
-                [
-                  "Central de vendas",
-                  "Catálogo e estoque",
-                  "Pedidos e recebimentos",
-                  "Integrações",
-                ][page]
+                ["Visão geral", "Agenda", "Dinheiro", "Crédito para crescer"][
+                  page
+                ]
               }
             </h1>
-            <span className={"live " + (online ? "green" : "red")}>
-              <u />
-              {online ? "Ao vivo" : "Reconectando"}
-            </span>
           </div>
-          <button className="connection" onClick={() => go(3)}>
-            <Radio
-              size={16}
-              className={d.wa === "Conectado" ? "green" : "gold"}
-            />{" "}
-            WhatsApp · {d.wa}
-            <ChevronDown size={14} />
+          <button className="primary" onClick={() => open("chat")}>
+            <MessagesSquare />
+            Conversas
+            {waiting > 0 && <i title={waiting + " aguardando resposta"} />}
           </button>
         </div>
-        {page !== 3 && <Stats d={d} />}
-        {page === 0 ? (
-          <div className="grid">
-            <Chat {...{ d, run, busy, setPeer }} peer={active} />
-            <Decision {...{ d, last, p, edit, choose }} />
-          </div>
-        ) : page === 1 ? (
-          <Catalog {...{ d, edit }} />
-        ) : page === 2 ? (
-          <Orders {...{ d, run }} />
-        ) : (
-          <Connections {...{ d, run }} />
+        {!modal && warning}
+        {page === 0 && (
+          <>
+            <div className="grid">
+              <Hero s={s} />
+              <section className="summary">
+                <div className="row">
+                  <h2>{month}</h2>
+                  <button aria-label="Ver dinheiro" onClick={() => go(2)}>
+                    <ArrowUpRight />
+                  </button>
+                </div>
+                <Amount title="Resultado do mês" value={m.result} />
+                <Amount title="A receber" value={m.due} />
+                <Amount title="A pagar" value={m.bills} />
+              </section>
+            </div>
+            {s.offers?.map((o) => (
+              <div key={o.peer} className="note wrap">
+                <MessagesSquare />
+                <div>
+                  <b>
+                    {o.peer === "web" ? "Chat web" : "WhatsApp"} · {o.name} ·{" "}
+                    {short(o.day)} às {time(o.start)}
+                  </b>
+                  <br />
+                  Proposta de {brl(o.offer)} · Mínimo atual de {brl(o.floor)} ·{" "}
+                  {o.offer < o.floor
+                    ? "Abaixo da margem mínima"
+                    : "Aguardando confirmação"}
+                </div>
+                <button
+                  onClick={() => {
+                    edit(o);
+                    open("service");
+                  }}
+                >
+                  Revisar custos
+                  <ChevronRight />
+                </button>
+              </div>
+            ))}
+            <div className="note">
+              <Lightbulb />
+              {m.advances > 0
+                ? brl(m.advances) +
+                  " já entraram como adiantamento. A receita só conta ao concluir o serviço."
+                : m.due > 0
+                  ? "Há " +
+                    brl(m.due) +
+                    " a receber em " +
+                    pending.length +
+                    (pending.length === 1
+                      ? " atendimento."
+                      : " atendimentos.") +
+                    " Confira os pagamentos pendentes."
+                  : "Os pagamentos estão em dia."}
+              <button onClick={() => go(2)} aria-label="Ver pagamentos">
+                <ArrowRight />
+              </button>
+            </div>
+            <div className="grid">
+              <section>
+                <div className="row">
+                  <h2>Próximos horários</h2>
+                  <button className="link" onClick={() => go(1)}>
+                    Ver agenda
+                    <ChevronRight />
+                  </button>
+                </div>
+                <small>
+                  {short(s.today)} · {today.length} atendimentos hoje ·{" "}
+                  {today.filter((b) => b.status === "Realizado").length}{" "}
+                  realizados
+                </small>
+                <List
+                  items={upcoming.slice(0, 4)}
+                  open={open}
+                  today={s.today}
+                />
+              </section>
+              <section>
+                <div className="row">
+                  <h2>Últimos registros</h2>
+                  <ReceiptText />
+                </div>
+                <Entries s={s} n={4} />
+              </section>
+            </div>
+          </>
         )}
-        {page !== 3 && <History d={d} />}
+        {page === 1 && (
+          <Agenda s={s} open={open} settings={() => open("settings")} />
+        )}
+        {page === 2 && (
+          <>
+            <div className="row wrap">
+              <h2 className="month">{month}</h2>
+              <button
+                className="soft"
+                onClick={() => {
+                  key(crypto.randomUUID());
+                  open("expense");
+                }}
+              >
+                <Plus />
+                Nova despesa
+              </button>
+            </div>
+            <div className="grid">
+              <div>
+                <Hero s={s} />
+                <section>
+                  <h2>Resultado do mês</h2>
+                  <Amount title="Serviços realizados" value={m.revenue} />
+                  <Amount title="Insumos, taxas e comissões" value={-m.costs} />
+                  <Amount title="Despesas incorridas" value={-m.overhead} />
+                  <Amount title="Resultado" value={m.result} />
+                </section>
+                <section>
+                  <h2>Quanto sobra de cada venda</h2>
+                  <small>
+                    Média por atendimento realizado no mês, antes das despesas
+                    fixas.
+                  </small>
+                  {s.contributions.map((r) => (
+                    <Amount
+                      key={r.name}
+                      title={r.name + " · " + r.count}
+                      value={Math.round(r.gain / r.count)}
+                    />
+                  ))}
+                  {!s.contributions.length && <p>Nenhum serviço realizado.</p>}
+                </section>
+              </div>
+              <div>
+                <section>
+                  <h2>Contas em aberto</h2>
+                  <Amount title="A receber" value={m.due} />
+                  <List items={pending} open={open} today={s.today} />
+                  <Amount title="A pagar" value={m.bills} />
+                  {bills.map((e) => (
+                    <div className="row bill" key={e.id}>
+                      <div>
+                        {e.title}
+                        <small>
+                          D{e.id} · {brl(e.amount)}
+                        </small>
+                      </div>
+                      <button
+                        disabled={busy}
+                        className="soft"
+                        onClick={() => run("expenses/" + e.id + "/settle")}
+                      >
+                        Dar baixa
+                      </button>
+                    </div>
+                  ))}
+                  <small>Baixas simuladas, sem transferências reais.</small>
+                </section>
+                <section>
+                  <h2>Agenda em aberto</h2>
+                  <Amount title="Valor contratado" value={m.contracted} />
+                  <Amount title="Adiantamentos" value={m.advances} />
+                  <small>
+                    A receita só entra no resultado quando o serviço é
+                    realizado.
+                  </small>
+                </section>
+              </div>
+            </div>
+            <section>
+              <details>
+                <summary>Todos os registros · {s.ledger.length}</summary>
+                <Entries s={s} />
+              </details>
+            </section>
+          </>
+        )}
+        {page === 3 && <Credit revision={s} key={s.monthlyDebt} />}
         <footer>
-          Nexo · Ambiente de demonstração{" "}
-          <span>
-            ERP {d.erp} &nbsp; / &nbsp; Pagamentos · {d.pay}
-          </span>
+          {page !== 3 && "Dados fictícios · "}Horário de Brasília ·{" "}
+          {online ? "Atualização ao vivo" : "Reconectando"}
         </footer>
       </main>
-      {product && (
-        <Editor p={product} close={() => edit(undefined)} run={run} />
-      )}
-      {err && (
-        <button className="toast" onClick={() => error("")}>
-          {err}
-          <X size={18} />
-        </button>
+      {modal && (
+        <Sheet
+          title={
+            current
+              ? "Atendimento A" + current.id
+              : modal === "settings"
+                ? "Serviços e ajustes"
+                : modal === "service"
+                  ? editing
+                    ? "Editar serviço"
+                    : "Novo serviço"
+                  : modal === "expense"
+                    ? "Nova despesa"
+                    : "Conversas"
+          }
+          close={close}
+        >
+          {warning}
+          {modal === "chat" && <Chat s={s} run={run} busy={busy || !online} />}
+          {modal === "settings" && (
+            <>
+              {s.services.map((p) => (
+                <button
+                  key={p.sku}
+                  className="visit"
+                  onClick={() => {
+                    edit(p);
+                    open("service");
+                  }}
+                >
+                  <div>
+                    {p.name}
+                    <small>
+                      {p.staff} · {p.duration} min · {brl(p.price)}
+                    </small>
+                    <small>
+                      Insumos {brl(p.cost)} · Mínimo {brl(p.floor)}
+                    </small>
+                  </div>
+                  <ChevronRight />
+                </button>
+              ))}
+              <button
+                className="soft"
+                onClick={() => {
+                  edit(undefined);
+                  open("service");
+                }}
+              >
+                <Plus />
+                Novo serviço
+              </button>
+              <h3>Integrações</h3>
+              {s.canPair && s.wa !== "Conectado" && (
+                <button className="primary" onClick={() => window.open("/parear", "_blank", "noopener,noreferrer")}>
+                  <MessagesSquare /> Conectar WhatsApp
+                </button>
+              )}
+              <p>
+                WhatsApp · {s.wa}
+                <br />
+                Assistente · {s.ai}
+                <br />
+                Pagamentos · {s.pay}
+                <br />
+                Agenda local ·{" "}
+                {s.erp === "Local" ? "Omie não configurado" : s.erp}
+              </p>
+              <small>
+                Em Conversas, veja se a IA escreveu ou interpretou cada
+                mensagem. Como alternativa, o atendimento usa regras.
+              </small>
+              <a target="_blank" rel="noreferrer" href="/parear">
+                Pareamento privado ↗
+              </a>
+            </>
+          )}
+          {modal === "service" && (
+            <ServiceForm p={editing} run={run} busy={busy} />
+          )}
+          {modal === "expense" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const d = new FormData(e.currentTarget);
+                run("expenses", {
+                  title: d.get("title"),
+                  amount: cents(String(d.get("amount"))),
+                  key: billKey,
+                });
+              }}
+            >
+              <label>
+                Descrição
+                <input name="title" required maxLength={80} />
+              </label>
+              <label>
+                Valor (R$)
+                <input
+                  name="amount"
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                />
+              </label>
+              <p>Conta já incorrida. Só sai do caixa ao dar baixa.</p>
+              <button disabled={busy} className="primary">
+                Registrar despesa
+              </button>
+            </form>
+          )}
+          {current && (
+            <>
+              <h3>{current.name}</h3>
+              <p>
+                {short(current.day)} às {time(current.start)} · {current.staff}{" "}
+                · {current.duration} min
+                <br />
+                {channel(current)} · {current.status}
+              </p>
+              <Amount title="Valor combinado" value={current.price} />
+              <Amount
+                title="Insumos e comissões"
+                value={current.price - current.gain}
+              />
+              <Amount title="Quanto sobra" value={current.gain} />
+              <p>
+                Pagamento ·{" "}
+                {current.status === "Cancelado" &&
+                current.payment === "Pendente"
+                  ? "Cancelado"
+                  : current.payment}
+              </p>
+              {current.checkout && (
+                <details>
+                  <summary>Pix de teste · Asaas Sandbox</summary>
+                  <p>{current.checkout}</p>
+                </details>
+              )}
+              <div className="buttons">
+                {current.status !== "Cancelado" &&
+                  current.payment !== "Estornado" &&
+                  !paid(current) && (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        op(s.pay === "Simulação" ? "simulate" : "pix")
+                      }
+                    >
+                      {s.pay === "Simulação"
+                        ? "Simular recebimento"
+                        : current.charge
+                          ? "Consultar Pix"
+                          : "Gerar Pix de teste"}
+                    </button>
+                  )}
+                {current.status === "Agendado" && (
+                  <>
+                    <button
+                      className="soft"
+                      disabled={busy}
+                      hidden={current.payment === "Estornado"}
+                      onClick={() => op("done")}
+                    >
+                      <Check />
+                      Simular realização
+                    </button>
+                    {current.payment === "Simulado" ? (
+                      <button onClick={() => op("refund")} disabled={busy}>
+                        Estornar simulação
+                      </button>
+                    ) : (
+                      ["Pendente", "Estornado"].includes(current.payment) && (
+                        <button
+                          className="danger"
+                          disabled={busy}
+                          onClick={() => {
+                            if (confirm("Cancelar este horário?")) op("cancel");
+                          }}
+                        >
+                          Cancelar horário
+                        </button>
+                      )
+                    )}
+                  </>
+                )}
+              </div>
+              <small>
+                Ambiente de demonstração. A realização simulada conta neste mês,
+                mesmo para uma data futura.
+              </small>
+            </>
+          )}
+        </Sheet>
       )}
     </>
   );

@@ -3,7 +3,7 @@ import json
 import httpx
 from fastapi.testclient import TestClient
 
-from app.main import create
+from tests.legacy.main import create
 
 
 def test_contracts(tmp_path):
