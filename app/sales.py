@@ -346,6 +346,8 @@ class Sales:
             }
 
     def decide(self, c, t, s, ai):
+        if s == "quero confirmar meu agendamento" and t["offer"]:
+            s = "confirmo"
         authorized = confirm(s)
         counter = (t["terms"] or "").startswith("counter:") and time.time() <= t[
             "expires"
@@ -435,6 +437,28 @@ class Sales:
                 "Responda com transparência que é a Lia, assistente virtual da Clínica Orla. Pergunte como pode ajudar.",
             )
             return "Sou a Lia, assistente virtual da Clínica Orla. Posso te ajudar com os horários?"
+        if s.rstrip("?") == "quais horarios estao disponiveis":
+            day = (
+                date.fromisoformat(t["day"])
+                if t["day"]
+                else now().date() + timedelta(days=1)
+            )
+            options = []
+            for item in c.execute("SELECT * FROM services"):
+                if t["sku"] and item["sku"] != t["sku"] or floor(item) > item["price"]:
+                    continue
+                slots = free(c, item, day)
+                if slots:
+                    options.append(
+                        item["name"] + " às " + " ou ".join(map(hour, slots[:2]))
+                    )
+            if options:
+                return (
+                    f"Em {day:%d/%m}, temos "
+                    + " · ".join(options)
+                    + ". Qual você prefere?"
+                )
+            return "Sem vagas nesse dia. Quer tentar outra data?"
         prior = t["offer"]
         # A partial quote remembers price without authorizing a booking.
         partial = (
@@ -630,7 +654,8 @@ class Sales:
                 return "Para confirmar essa proposta, escreva CONFIRMO."
             if not price and (
                 re.search(
-                    "desconto|barato|melhor preco|negociar|abaixa|melhorar o valor", s
+                    "desconto|barato|melhor preco|negociar|abaixa|melhorar esse preco|melhorar o valor",
+                    s,
                 )
                 or (ai.get("intent") == "discount" and not day and m is None and prior)
             ):

@@ -17,3 +17,4 @@ verify_private.py
 *.zip
 .sessions/
 evidencias/
+/web/public-dist/
